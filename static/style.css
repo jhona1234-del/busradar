@@ -894,12 +894,41 @@ header {
 .line-badge-item {
   background: var(--bg-card);
   border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 5px 8px;
+  border-radius: 8px;
+  padding: 6px 9px;
   font-size: 0.72rem;
   display: flex;
   align-items: center;
   gap: 5px;
+  cursor: pointer;
+  transition: transform 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+}
+
+.line-badge-item:hover,
+.line-badge-item:active {
+  border-color: #60a5fa;
+  background: rgba(37, 99, 235, 0.16);
+}
+
+.line-badge-item.has-eta {
+  border-color: rgba(16, 185, 129, 0.55);
+  background: rgba(16, 185, 129, 0.08);
+}
+
+.line-badge-item.selected-line {
+  background: rgba(37, 99, 235, 0.28);
+  border-color: #38bdf8;
+  box-shadow: 0 0 0 1px #38bdf8;
+}
+
+.line-badge-eta {
+  font-size: 0.66rem;
+  font-weight: 800;
+  color: #34d399;
+  background: rgba(16, 185, 129, 0.15);
+  padding: 1px 5px;
+  border-radius: 5px;
+  white-space: nowrap;
 }
 
 .line-badge-code {
@@ -1242,43 +1271,38 @@ header {
   border: 1px solid #cbd5e1;
 }
 
-/* Paradas Exploratórias (Centro do Mapa ao Navegar) */
+/* Paradas Próximas ao Centro da Tela (Pontos Laranjas Limpos) */
 .leaflet-center-stop-icon {
-  background: #6366f1;
-  border: 2px solid #a5b4fc;
-  color: #ffffff;
+  background: #f59e0b;
+  border: 2px solid #ffffff;
   border-radius: 50%;
-  width: 22px;
-  height: 22px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 11px;
-  box-shadow: 0 0 10px rgba(99, 102, 241, 0.7);
+  width: 16px;
+  height: 16px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.55);
   cursor: pointer;
   position: relative;
-  transition: transform 0.2s;
+  transition: box-shadow 0.2s, background 0.2s, width 0.15s, height 0.15s;
 }
 
-.leaflet-center-stop-icon:hover {
-  transform: scale(1.3);
+.leaflet-center-stop-icon::after {
+  content: "";
+  position: absolute;
+  inset: -8px;
+  border-radius: 50%;
+  pointer-events: auto;
+}
+
+.leaflet-center-stop-icon:hover,
+.leaflet-center-stop-icon.selected {
+  width: 21px;
+  height: 21px;
+  background: #fbbf24;
+  box-shadow: 0 0 0 4px rgba(56, 189, 248, 0.75), 0 3px 10px rgba(0, 0, 0, 0.75);
+  z-index: 50 !important;
 }
 
 .leaflet-center-stop-tag {
-  position: absolute;
-  bottom: -15px;
-  left: 50%;
-  transform: translateX(-50%);
-  background: rgba(15, 23, 42, 0.92);
-  color: #c7d2fe;
-  border: 1px solid #4f46e5;
-  font-size: 0.6rem;
-  font-weight: 700;
-  padding: 1px 5px;
-  border-radius: 4px;
-  white-space: nowrap;
-  pointer-events: none;
-  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.6);
+  display: none;
 }
 
 /* Card de Viagem Integrada Multimodal (Ônibus + Metrô Trensurb) */

@@ -7,7 +7,7 @@
   <title>BusRadar</title>
   
   <link rel="manifest" href="manifest.json">
-  <link rel="stylesheet" href="style.css?v=2.5.8" />
+  <link rel="stylesheet" href="style.css?v=2.5.9" />
 
   <!-- Global Diagnostic Logger & Fatal Error Handler -->
   <script>
@@ -216,6 +216,7 @@
               <div>
                 <div class="stop-card-title" id="stop-title">Nome da Parada</div>
                 <div class="stop-card-desc" id="stop-code">Código: --</div>
+                <div id="stop-direction-badge" style="font-size:0.74rem;color:#38bdf8;font-weight:700;margin-top:3px;"></div>
               </div>
               <button class="btn-fav-toggle" id="btn-fav-stop">⭐ Salvar</button>
             </div>
@@ -227,12 +228,15 @@
           </div>
 
           <div style="font-size:0.72rem;font-weight:700;color:var(--text-muted);text-transform:uppercase;margin:6px 0;">
-            ⏱️ Ônibus Chegando Agora:
+          <div id="stop-selected-line-banner" style="display:none;background:linear-gradient(135deg,rgba(37,99,235,0.2),rgba(16,185,129,0.15));border:1px solid #38bdf8;border-radius:12px;padding:10px 12px;margin:8px 0;"></div>
+
+          <div style="font-size:0.72rem;font-weight:700;color:var(--text-muted);text-transform:uppercase;margin:6px 0;">
+            ⏱️ Linhas e Ônibus na Ordem de Chegada:
           </div>
           <div id="stop-forecasts-list" class="bus-list"></div>
 
           <div style="font-size:0.72rem;font-weight:700;color:var(--text-muted);text-transform:uppercase;margin:12px 0 4px 0;">
-            📋 Todas as Linhas que Passam Aqui:
+            📋 Linhas que Passam Aqui (Toque p/ Traçar e Ver Tempo):
           </div>
           <div id="stop-lines-wrap" class="lines-badges-wrap"></div>
         </div>
@@ -359,7 +363,7 @@
           <img src="icon.png" style="width:38px;height:38px;border-radius:10px;" alt="Logo" />
           <div>
             <div style="font-size:1.05rem;font-weight:800;color:#fff;">BusRadar Enterprise</div>
-            <div style="font-size:0.72rem;color:var(--accent-light);">Versão 2.5.8 (Auto-Update Morphe-Style & GitHub Releases)</div>
+            <div style="font-size:0.72rem;color:var(--accent-light);">Versão 2.5.9 (10 Paradas no Centro, Linhas por Ordem de Chegada)</div>
           </div>
         </div>
         <button id="btn-close-about" class="btn-modal-close">✕</button>
@@ -386,7 +390,7 @@
             <span style="font-size:1.8rem;">📥</span>
             <div>
               <div style="font-size:0.95rem;font-weight:800;color:#fff;">Baixar Aplicativo Android (.apk)</div>
-              <div style="font-size:0.72rem;color:rgba(255,255,255,0.9);font-weight:500;">Versão 2.5.8 Oficial • Instalar / Atualizar</div>
+              <div style="font-size:0.72rem;color:rgba(255,255,255,0.9);font-weight:500;">Versão 2.5.9 Oficial • Instalar / Atualizar</div>
             </div>
           </div>
           <span class="btn-download-badge">APK ⬇️</span>
@@ -567,6 +571,6 @@
   <!-- Toast -->
   <div class="toast-notice" id="toast-notice"></div>
 
-  <script src="app.js?v=2.5.8"></script>
+  <script src="app.js?v=2.5.9"></script>
 </body>
 </html>

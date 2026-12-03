@@ -5,8 +5,8 @@ import shutil
 import subprocess
 import sys
 
-VERSION_CODE = 33
-VERSION_NAME = "2.5.8"
+VERSION_CODE = 34
+VERSION_NAME = "2.5.9"
 
 WORKSPACE = os.path.dirname(os.path.abspath(__file__))
 IS_WIN = os.name == "nt"

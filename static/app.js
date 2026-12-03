@@ -52,6 +52,7 @@
       this.centerStops = [];
       this.routeStops = [];
       this.savedStops = [];
+      this.selectedStopCod = null;
       this.vehicles = [];
       this.trainStations = [];
       this.trains = [];
@@ -530,40 +531,52 @@
 
       const newDoms = new Map();
 
-      // Zoom mínimo de nível de rua para paradas de centro (zoom >= 16)
-      if (this.zoom >= 16) {
-        const centerList = (this.centerStops || []).slice(0, 10);
-        for (const s of centerList) {
+      // Marca até 10 paradas próximas ao centro da tela como pontos laranjas limpos (zoom >= 15)
+      if (this.zoom >= 15) {
+        const savedCodes = new Set((this.savedStops || []).map((ss) => String(ss.cod)));
+        const destCodes = new Set((this.destStops || []).map((ds) => String(ds.cod)));
+        const origCodes = new Set((this.stops || []).map((os) => String(os.cod)));
+
+        const ranked = [];
+        for (const s of (this.centerStops || [])) {
+          const codStr = String(s.cod);
+          if (savedCodes.has(codStr) || destCodes.has(codStr) || origCodes.has(codStr)) continue;
           const sLat = parseFloat(s.y !== undefined ? s.y : s.lat);
           const sLng = parseFloat(s.x !== undefined ? s.x : s.lng);
           if (isNaN(sLat) || isNaN(sLng)) continue;
+          const dCenter = Math.hypot(sLat - this.center.lat, sLng - this.center.lng);
+          ranked.push({ s, sLat, sLng, dCenter });
+        }
+        ranked.sort((a, b) => a.dCenter - b.dCenter);
 
-          const isOrig = (this.stops || []).some((os) => os.cod === s.cod);
-          const isDest = (this.destStops || []).some((ds) => ds.cod === s.cod);
-          const isSaved = (this.savedStops || []).some((ss) => ss.cod === s.cod);
-          if (isOrig || isDest || isSaved) continue;
-
+        for (const item of ranked.slice(0, 10)) {
+          const { s, sLat, sLng } = item;
           const pt = this.latLngToScreen(sLat, sLng);
           if (pt.x < -40 || pt.x > w + 40 || pt.y < -40 || pt.y > h + 40) continue;
 
           const key = `center_${s.cod}`;
+          const isSel = this.selectedStopCod && String(this.selectedStopCod) === String(s.cod);
           let el = this.centerStopDoms.get(key);
-          const shortName = (s.descricao || s.desc || "Parada").substring(0, 16);
 
           if (!el) {
             el = document.createElement("div");
-            el.className = "rm-marker leaflet-center-stop-icon";
-            el.innerHTML = `🚏<span class="leaflet-center-stop-tag">${shortName}</span>`;
-            el.title = `Parada ${s.descricao || s.cod} (Toque para ver linhas ou usar como Origem/Destino)`;
+            el.className = "rm-marker leaflet-center-stop-icon" + (isSel ? " selected" : "");
+            el._stop = s;
+            el.title = `Parada ${s.descricao || s.desc || s.cod}`;
             el.onclick = (e) => {
               e.stopPropagation();
+              const targetStop = el._stop;
+              if (!targetStop) return;
               if (this.onCenterStopClick) {
-                this.onCenterStopClick(s);
+                this.onCenterStopClick(targetStop);
               } else if (this.onStopClick) {
-                this.onStopClick(s, false);
+                this.onStopClick(targetStop, false);
               }
             };
             this.centerStopsLayer.appendChild(el);
+          } else {
+            el._stop = s;
+            el.className = "rm-marker leaflet-center-stop-icon" + (isSel ? " selected" : "");
           }
 
           el.style.transform = `translate3d(${Math.round(pt.x)}px, ${Math.round(pt.y)}px, 0) translate(-50%, -50%)`;
@@ -891,6 +904,11 @@
     setCenterStops(stops, onClick) {
       this.centerStops = stops || [];
       if (onClick) this.onCenterStopClick = onClick;
+      this.renderCenterStopsMarkers();
+    }
+
+    setSelectedStop(cod = null) {
+      this.selectedStopCod = cod || null;
       this.renderCenterStopsMarkers();
     }
 
@@ -1853,6 +1871,7 @@
     initTrensurb();
     detectUserLocation();
     triggerDataRefresh();
+    handleCenterExploration(map.getCenter());
 
     setTimeout(() => {
       if (map) map.resize();
@@ -2761,7 +2780,9 @@
         return calcDistanceMeters(lat, lng, s.y, s.x) <= walkingRadius + 40;
       });
 
-      if (map) {
+      // Só exibe paradas de rota calculada no layer stops quando usuário traçou rota (IR);
+      // na navegação normal, o mapa exibe sempre até 10 paradas laranjas ao redor do centro da tela
+      if (map && tripMatchesCalculated) {
         map.setStops(stopsToRender, Array.from(knownDestStops.values()), (stop) => selectStop(stop, false));
       }
     } catch (e) {
@@ -2772,22 +2793,22 @@
     }
   }
 
+  const centerStopsPool = new Map();
   let lastCenterStopsCoords = null;
-  async function fetchCenterStops(lat, lng, radius = 250) {
+  async function fetchCenterStops(lat, lng, radius = 650) {
     if (!map) return;
     try {
       lastCenterStopsCoords = { lat, lng };
       const centerUrl = `${SIU_BASE}/V3/buscarParadasProximas/${lng}/${lat}/0/POA/retornoJSONH`;
       const data = await smartFetch(centerUrl, true);
       const rawList = data.stops || data.paradas || [];
-      const filtered = [];
       rawList.forEach((s) => {
         const sLat = parseFloat(s.lat !== undefined ? s.lat : s.coordY !== undefined ? s.coordY : s.y);
         const sLng = parseFloat(s.lng !== undefined ? s.lng : s.coordX !== undefined ? s.coordX : s.x);
         if (isNaN(sLat) || isNaN(sLng)) return;
         const dist = calcDistanceMeters(lat, lng, sLat, sLng);
         if (dist <= radius) {
-          filtered.push({
+          centerStopsPool.set(String(s.cod), {
             cod: s.cod,
             desc: s.desc || s.descricao || `Parada ${s.cod}`,
             descricao: s.descricao || s.desc || `Parada ${s.cod}`,
@@ -2797,8 +2818,18 @@
           });
         }
       });
-      filtered.sort((a, b) => a.dist - b.dist);
-      map.setCenterStops(filtered.slice(0, 10), (stop) => selectStop(stop, false));
+
+      // Mantém pool enxuto de até 120 paradas recentes e seleciona as 10 mais próximas do centro atual
+      const ranked = Array.from(centerStopsPool.values()).map((st) => ({
+        ...st,
+        dist: calcDistanceMeters(lat, lng, st.y, st.x)
+      }));
+      ranked.sort((a, b) => a.dist - b.dist);
+      if (centerStopsPool.size > 120) {
+        centerStopsPool.clear();
+        ranked.slice(0, 80).forEach((st) => centerStopsPool.set(String(st.cod), st));
+      }
+      map.setCenterStops(ranked.slice(0, 10), (stop) => selectStop(stop, false));
     } catch (e) {
       logMsg("Erro ao buscar paradas no centro da tela: " + e.message);
     }
@@ -2806,20 +2837,24 @@
 
   function handleCenterExploration(center) {
     if (!center || !center.lat || !center.lng || !map) return;
-    // Exibir paradas no centro SOMENTE quando o zoom for bem próximo às ruas (zoom >= 16)
-    if (map.getZoom() < 16) {
+    if (map.getZoom() < 15) {
       if (map.centerStops && map.centerStops.length > 0) {
         map.setCenterStops([]);
       }
       return;
     }
-    const distToOrig = originCoords ? calcDistanceMeters(center.lat, center.lng, originCoords.lat, originCoords.lng) : 9999;
-    const distToDest = destCoords ? calcDistanceMeters(center.lat, center.lng, destCoords.lat, destCoords.lng) : 9999;
-    if (distToOrig < 180 || distToDest < 180) {
-      map.setCenterStops([]);
-      return;
+    // Atualiza imediatamente com as 10 mais próximas já em cache para evitar piscada ao mover o mapa
+    if (centerStopsPool.size > 0) {
+      const cached = Array.from(centerStopsPool.values())
+        .map((st) => ({ ...st, dist: calcDistanceMeters(center.lat, center.lng, st.y, st.x) }))
+        .filter((st) => st.dist <= 900)
+        .sort((a, b) => a.dist - b.dist)
+        .slice(0, 10);
+      if (cached.length > 0) {
+        map.setCenterStops(cached, (stop) => selectStop(stop, false));
+      }
     }
-    fetchCenterStops(center.lat, center.lng, 180);
+    fetchCenterStops(center.lat, center.lng, 650);
   }
 
   window.setStopAsOrigin = function (cod, lat, lng, desc) {
@@ -3510,32 +3545,225 @@
   }
 
   // --- TAB 2: Stop Selection ---
+  let selectedLineAtStopCode = null;
+  let lastStopForecasts = [];
+
+  function parseStopDirection(desc, forecasts = []) {
+    const raw = String(desc || "").trim();
+    const parts = raw.split("-");
+    const suffix = parts.length > 1 ? parts[parts.length - 1].trim().toUpperCase() : "";
+    const dirMap = {
+      "N": "Sentido Norte (Bairro / Vale)",
+      "S": "Sentido Sul (Centro / POA)",
+      "L": "Sentido Leste",
+      "O": "Sentido Oeste",
+      "NO": "Sentido Noroeste",
+      "NE": "Sentido Nordeste",
+      "SO": "Sentido Sudoeste",
+      "SE": "Sentido Sudeste",
+      "NS": "Sentido Norte-Sul",
+      "SN": "Sentido Sul-Norte",
+      "CB": "Sentido Centro ➔ Bairro",
+      "BC": "Sentido Bairro ➔ Centro",
+      "C/B": "Sentido Centro ➔ Bairro",
+      "B/C": "Sentido Bairro ➔ Centro"
+    };
+    if (dirMap[suffix]) return dirMap[suffix];
+    if (suffix && suffix.length >= 2) return `Sentido ${suffix}`;
+    if (forecasts && forecasts.length > 0 && forecasts[0].apelidoLinha) {
+      return `Sentido: ${forecasts[0].apelidoLinha}`;
+    }
+    return "Sentido da via / Parada local";
+  }
+
+  function parseForecastMinutes(prevStr) {
+    const s = String(prevStr || "").trim().toUpperCase();
+    if (!s) return 9999;
+    if (s.includes("CHEGANDO") || s.includes("AGORA") || s.includes("IMEDIATO")) return 0;
+    const saMatch = s.match(/(\d{1,2}):(\d{2})/);
+    if (saMatch) {
+      const h = parseInt(saMatch[1], 10);
+      const m = parseInt(saMatch[2], 10);
+      const now = new Date();
+      let targetMins = h * 60 + m;
+      const nowMins = now.getHours() * 60 + now.getMinutes();
+      if (targetMins < nowMins - 15) targetMins += 1440;
+      return Math.max(0, targetMins - nowMins);
+    }
+    const numMatch = s.match(/(\d+)/);
+    if (numMatch) return parseInt(numMatch[1], 10);
+    return 9999;
+  }
+
+  function normLineCode(code) {
+    return String(code || "").replace(/^0+/, "").trim().toUpperCase();
+  }
+
+  async function resolveItineraryForStopLine(lineCode, codLinha, knownIti, stopCod) {
+    if (knownIti) return parseInt(knownIti, 10);
+    const clean = normLineCode(lineCode);
+    const candidates = [];
+
+    if (codLinha) {
+      try {
+        const subUrl = `${SIU_BASE}/V3/retornaSublinhasDaLinha/${codLinha}/0/POA/retornoSublinhasJSON`;
+        const subData = await smartFetch(subUrl, true);
+        (subData.subLinhas || []).forEach((sl) => {
+          if (sl.codItinerario) candidates.push(parseInt(sl.codItinerario, 10));
+        });
+      } catch (e) {}
+    }
+
+    const pair = CANOAS_LINE_PAIRS[clean] || CANOAS_LINE_PAIRS["0" + clean];
+    if (pair) {
+      pair.forEach((iti) => {
+        if (!candidates.includes(iti)) candidates.push(iti);
+      });
+    }
+
+    // Verifica qual dos itinerários realmente passa por esta parada
+    if (candidates.length > 1 && stopCod) {
+      for (const iti of candidates) {
+        try {
+          const ptsUrl = `${SIU_BASE}/buscarParadasPorItiComCoordenadas/${iti}/0/retornoJSONPontosItinerario`;
+          const ptsData = await smartFetch(ptsUrl, true);
+          const hasStop = (ptsData.paradas || []).some((p) => String(p.cod) === String(stopCod));
+          if (hasStop) return iti;
+        } catch (e) {}
+      }
+    }
+
+    return candidates[0] || null;
+  }
+
+  async function selectLineAtStop({ lineCode, lineName, codLinha, codIti, forecast }, stop) {
+    if (!stop) return;
+    const cleanCode = normLineCode(lineCode);
+    selectedLineAtStopCode = cleanCode;
+
+    document.querySelectorAll("#stop-lines-wrap .line-badge-item").forEach((el) => {
+      el.classList.toggle("selected-line", el.dataset.normCode === cleanCode);
+    });
+
+    const bannerEl = document.getElementById("stop-selected-line-banner");
+    if (bannerEl) {
+      bannerEl.style.display = "block";
+      bannerEl.innerHTML = `<div style="font-size:0.78rem;color:#93c5fd;">🔄 Traçando rota e calculando próximo ônibus da linha <b>${cleanCode || lineCode}</b>...</div>`;
+    }
+
+    const resolvedIti = await resolveItineraryForStopLine(lineCode, codLinha, codIti, stop.cod);
+
+    if (resolvedIti) {
+      const compIti = getCompanionItinerary(resolvedIti, lineCode);
+      if (compIti && activeRoutes.has(compIti)) {
+        removeRoute(compIti, true);
+      }
+      if (!activeRoutes.has(resolvedIti)) {
+        await executeToggleRoute(resolvedIti, cleanCode || lineCode, lineName || "", "stop_select", false);
+      } else {
+        fetchBusesForIti(resolvedIti);
+      }
+      if (map) {
+        map.setSelection(null, cleanCode || lineCode);
+      }
+    }
+
+    // Calcula previsão do próximo ônibus dessa linha até esta parada
+    const matchingForecast = forecast || lastStopForecasts.find((f) => normLineCode(f.sgLin) === cleanCode);
+    let etaText = "";
+    let subInfo = "";
+
+    if (matchingForecast) {
+      const mins = parseForecastMinutes(matchingForecast.prev);
+      if (mins < 9999 && !String(matchingForecast.prev || "").toUpperCase().includes("SAÍDA")) {
+        const etaDate = new Date(Date.now() + mins * 60000);
+        etaText = `⏱️ Próximo ônibus: <b>${matchingForecast.prev}</b> (prev. ${etaDate.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })})`;
+      } else {
+        etaText = `⏱️ Próximo horário: <b>${matchingForecast.prev}</b>`;
+      }
+      subInfo = `Veículo: ${matchingForecast.numVeicGestor || "Monitoramento SIU"}`;
+    } else if (resolvedIti) {
+      try {
+        const vUrl = `${SIU_BASE}/V3/retornaVeiculosMapa/${resolvedIti}/0/POA/retornoJSONVeiculos`;
+        const vRes = await smartFetch(vUrl, true);
+        const veics = vRes.veiculos || [];
+        const sLat = parseFloat(stop.y !== undefined ? stop.y : stop.lat);
+        const sLng = parseFloat(stop.x !== undefined ? stop.x : stop.lng);
+        if (veics.length > 0 && !isNaN(sLat) && !isNaN(sLng)) {
+          let bestDist = Infinity;
+          let bestVeic = null;
+          veics.forEach((v) => {
+            const d = calcDistanceMeters(parseFloat(v.lat), parseFloat(v.long !== undefined ? v.long : v.lng), sLat, sLng);
+            if (d < bestDist) {
+              bestDist = d;
+              bestVeic = v;
+            }
+          });
+          if (bestVeic) {
+            const estMin = Math.max(1, Math.round(bestDist / 380));
+            etaText = `🚌 Ônibus mais próximo em circulação: <b>~${estMin} min</b> (${(bestDist / 1000).toFixed(1)} km)`;
+            subInfo = `Prefixo: ${bestVeic.numVeicGestor || "GPS Ativo"}`;
+          }
+        }
+      } catch (e) {}
+    }
+
+    if (!etaText) {
+      etaText = "🌙 Sem ônibus com GPS ativo no trajeto agora";
+    }
+
+    const rObj = resolvedIti ? activeRoutes.get(resolvedIti) : null;
+    const dirLabel = rObj && rObj.directionLabel ? rObj.directionLabel : parseStopDirection(stop.desc, matchingForecast ? [matchingForecast] : []);
+
+    if (bannerEl) {
+      bannerEl.innerHTML = `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+          <div>
+            <div style="font-size:0.86rem;font-weight:800;color:#ffffff;">🚌 Linha ${cleanCode || lineCode}${lineName ? " • " + lineName : ""}</div>
+            <div style="font-size:0.72rem;color:#93c5fd;margin-top:2px;">🧭 ${dirLabel}</div>
+          </div>
+          ${resolvedIti ? `<button class="btn-small" style="background:rgba(239,68,68,0.2);border:1px solid #ef4444;color:#fca5a5;font-size:0.7rem;padding:4px 8px;" onclick="window.toggleRoute(${resolvedIti}, '${cleanCode || lineCode}', '${(lineName || "").replace(/'/g, "")}', true)">✕ Remover</button>` : ""}
+        </div>
+        <div style="margin-top:7px;padding:6px 8px;border-radius:8px;background:rgba(15,23,42,0.75);font-size:0.78rem;color:#34d399;">
+          ${etaText}${subInfo ? ` <span style="color:#94a3b8;font-size:0.7rem;">(${subInfo})</span>` : ""}
+        </div>
+      `;
+    }
+
+    if (!resolvedIti) {
+      showToast(`Linha ${cleanCode || lineCode} sem traçado disponível no momento.`);
+    }
+  }
+
   async function selectStop(stop, isDest) {
     currentSelectedStop = stop;
+    selectedLineAtStopCode = null;
+    if (map && typeof map.setSelectedStop === "function") {
+      map.setSelectedStop(stop.cod);
+    }
     switchTab("tab-stop");
 
     if (stopDetailsEmpty) stopDetailsEmpty.style.display = "none";
     if (stopDetailsContent) stopDetailsContent.style.display = "block";
 
+    const bannerEl = document.getElementById("stop-selected-line-banner");
+    if (bannerEl) bannerEl.style.display = "none";
+
     if (stopTitle) stopTitle.textContent = stop.desc ? stop.desc.split("-")[0].trim() : `Parada ${stop.cod}`;
-    const walkText = stop.distance_to_dest_m ? `${stop.distance_to_dest_m}m a pé de casa` : "";
+    const walkText = stop.distance_to_dest_m ? `${stop.distance_to_dest_m}m a pé` : (stop.dist ? `${Math.round(stop.dist)}m do centro` : "");
     if (stopCode) {
-      const stopLat = stop.y !== undefined ? stop.y : stop.lat || 0;
-      const stopLng = stop.x !== undefined ? stop.x : stop.lng || 0;
-      const stopDescSafe = (stop.desc || stop.descricao || `Parada ${stop.cod}`).replace(/'/g, "\\'");
-      stopCode.innerHTML = `
-        Código: <b>${stop.cod}</b> ${walkText ? "• " + walkText : ""}
-        <div style="display:flex;gap:6px;margin-top:8px;">
-          <button class="btn-primary" style="flex:1;padding:6px 4px;font-size:0.75rem;background:#2563eb;" onclick="window.setStopAsOrigin(${stop.cod}, ${stopLat}, ${stopLng}, '${stopDescSafe}')">📍 Usar como Origem</button>
-          <button class="btn-primary" style="flex:1;padding:6px 4px;font-size:0.75rem;background:#10b981;" onclick="window.setStopAsDest(${stop.cod}, ${stopLat}, ${stopLng}, '${stopDescSafe}')">🏁 Usar como Destino</button>
-        </div>
-      `;
+      stopCode.innerHTML = `Código: <b>${stop.cod}</b>${walkText ? " • " + walkText : ""}`;
+    }
+
+    const dirBadge = document.getElementById("stop-direction-badge");
+    if (dirBadge) {
+      dirBadge.textContent = `🧭 ${parseStopDirection(stop.desc)}`;
     }
 
     updateFavStopButton();
 
-    if (stopForecastsList) stopForecastsList.innerHTML = `<div class="empty-state"><p>Carregando ônibus desta parada...</p></div>`;
-    if (stopLinesWrap) stopLinesWrap.innerHTML = `<div class="empty-state"><p>Carregando linhas...</p></div>`;
+    if (stopForecastsList) stopForecastsList.innerHTML = `<div class="empty-state"><p>Buscando ônibus na ordem de chegada...</p></div>`;
+    if (stopLinesWrap) stopLinesWrap.innerHTML = `<div class="empty-state"><p>Carregando linhas que passam aqui...</p></div>`;
 
     try {
       const fallbackLines = `${SIU_BASE}/retornaLinhasQueAtendemParada/${stop.cod}/0/retornoJSON`;
@@ -3545,81 +3773,113 @@
         smartFetch(fallbackLines, true),
         smartFetch(fallbackPrev, true)
       ]);
-      const lines = lData.linhas || [];
-      const forecasts = fData.previsoes || [];
+      const rawLines = lData.linhas || [];
+      const forecasts = (fData.previsoes || []).slice().sort((a, b) => parseForecastMinutes(a.prev) - parseForecastMinutes(b.prev));
+      lastStopForecasts = forecasts;
 
-      // Forecasts
+      if (dirBadge) {
+        dirBadge.textContent = `🧭 ${parseStopDirection(stop.desc, forecasts)}`;
+      }
+
+      // Mapa de previsões por código de linha normalizado (sem zeros à esquerda)
+      const forecastByNorm = new Map();
+      forecasts.forEach((f) => {
+        const key = normLineCode(f.sgLin);
+        if (!forecastByNorm.has(key)) {
+          forecastByNorm.set(key, f);
+        }
+      });
+
+      // Forecasts ordenados por chegada mais próxima primeiro
       if (forecasts.length === 0) {
         if (stopForecastsList) {
           stopForecastsList.innerHTML = `
             <div class="eta-night-notice">
-              🌙 <b>Nenhum ônibus com GPS ativo detectado se aproximando agora</b><br>
-              <small>Isto é comum em horários noturnos ou no intervalo entre viagens. Consulte abaixo <b>todas as linhas regulares</b> que atendem esta parada:</small>
+              🌙 <b>Nenhum ônibus com GPS ativo detectado chegando agora</b><br>
+              <small>Toque em qualquer linha abaixo para traçar a rota e verificar veículos ativos no itinerário:</small>
             </div>
           `;
         }
-      } else {
-        if (stopForecastsList) {
-          stopForecastsList.innerHTML = "";
-          forecasts.forEach((f) => {
-            const isTracked = f.codItinerario && activeRoutes.has(parseInt(f.codItinerario, 10));
-            const isSoon = f.prev && (f.prev.includes("1 ") || f.prev.includes("2 ") || f.prev.includes("3 ") || f.prev.includes("Minutos"));
-            
-            // Estimativa de horário no relógio
-            let etaClock = "";
-            const minMatch = (f.prev || "").match(/(\d+)/);
-            if (minMatch) {
-              const mins = parseInt(minMatch[1], 10);
-              const etaDate = new Date(Date.now() + mins * 60000);
-              etaClock = `Chegada prevista às ${etaDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
-            }
+      } else if (stopForecastsList) {
+        stopForecastsList.innerHTML = "";
+        forecasts.forEach((f, idx) => {
+          const cleanCode = normLineCode(f.sgLin);
+          const isTracked = f.codItinerario && activeRoutes.has(parseInt(f.codItinerario, 10));
+          const mins = parseForecastMinutes(f.prev);
+          let etaClock = "";
+          if (mins < 9999 && !String(f.prev || "").toUpperCase().includes("SAÍDA")) {
+            const etaDate = new Date(Date.now() + mins * 60000);
+            etaClock = `Prev. ${etaDate.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
+          }
 
-            const div = document.createElement("div");
-            div.className = "eta-card-live";
-            div.innerHTML = `
-              <div class="eta-header-row">
-                <span class="eta-badge-live">⏱️ Chega em ${f.prev || "Em trânsito"}</span>
-                ${etaClock ? `<span style="font-size:0.72rem;color:var(--text-muted);font-weight:600;">${etaClock}</span>` : ""}
-              </div>
-              <div style="font-weight:800;font-size:0.92rem;color:#ffffff;margin-top:2px;">
-                ${f.sgLin || "LINHA"} - ${f.apelidoLinha || ""}
-              </div>
-              <div style="font-size:0.72rem;color:var(--text-muted);margin:4px 0 8px 0;">
-                Veículo: <b style="color:var(--accent-light);">${f.numVeicGestor || "GPS Ao Vivo"}</b> • Parada <b>${stop.cod}</b>
-              </div>
-              <div>
-                ${
-                  f.codItinerario
-                    ? `<button class="btn-trace ${isTracked ? "active" : ""}" data-trace-iti="${f.codItinerario}" onclick="window.toggleRoute(${f.codItinerario}, '${f.sgLin || ""}', '${f.apelidoLinha || ""}')">
-                        ${isTracked ? "✕ Remover Traçado" : "+ Traçar Rota no Mapa"}
-                       </button>`
-                    : ""
-                }
-              </div>
-            `;
-            stopForecastsList.appendChild(div);
-          });
-        }
+          const div = document.createElement("div");
+          div.className = "eta-card-live";
+          div.style.cursor = "pointer";
+          div.innerHTML = `
+            <div class="eta-header-row">
+              <span class="eta-badge-live">${idx + 1}º • ⏱️ ${f.prev || "Em trânsito"}</span>
+              ${etaClock ? `<span style="font-size:0.72rem;color:var(--text-muted);font-weight:600;">${etaClock}</span>` : ""}
+            </div>
+            <div style="font-weight:800;font-size:0.92rem;color:#ffffff;margin-top:2px;">
+              ${cleanCode || f.sgLin || "LINHA"} - ${f.apelidoLinha || ""}
+            </div>
+            <div style="font-size:0.72rem;color:var(--text-muted);margin:4px 0 8px 0;">
+              Veículo: <b style="color:var(--accent-light);">${f.numVeicGestor || "GPS Ao Vivo"}</b> • Parada <b>${stop.cod}</b>
+            </div>
+            <div style="display:flex;gap:6px;">
+              <button class="btn-trace ${isTracked ? "active" : ""}" data-trace-iti="${f.codItinerario || ""}">
+                ${isTracked ? "✕ Remover Traçado" : "🛣️ Traçar e Ver Tempo"}
+              </button>
+            </div>
+          `;
+          div.onclick = () => {
+            selectLineAtStop({
+              lineCode: f.sgLin || cleanCode,
+              lineName: f.apelidoLinha || "",
+              codLinha: null,
+              codIti: f.codItinerario,
+              forecast: f
+            }, stop);
+          };
+          stopForecastsList.appendChild(div);
+        });
       }
 
-      // Lines
-      if (lines.length === 0) {
+      // Ordena TODAS as linhas que passam aqui colocando primeiro as que chegam mais cedo
+      const enrichedLines = rawLines.map((l) => {
+        const num = l.num_linha || l.cod_linha;
+        const clean = normLineCode(num);
+        const fc = forecastByNorm.get(clean) || null;
+        const etaMins = fc ? parseForecastMinutes(fc.prev) : 99999;
+        return { l, num, clean, fc, etaMins };
+      });
+      enrichedLines.sort((a, b) => a.etaMins - b.etaMins || a.clean.localeCompare(b.clean));
+
+      if (enrichedLines.length === 0) {
         if (stopLinesWrap) stopLinesWrap.innerHTML = `<div style="font-size:0.75rem;color:var(--text-muted)">Nenhuma linha registrada.</div>`;
-      } else {
-        if (stopLinesWrap) {
-          stopLinesWrap.innerHTML = "";
-          lines.forEach((l) => {
-            const num = l.num_linha || l.cod_linha;
-            const div = document.createElement("div");
-            div.className = "line-badge-item";
-            div.title = l.descricao;
-            div.innerHTML = `
-              <span class="line-badge-code">${num}</span>
-              <span class="line-badge-name">${l.descricao}</span>
-            `;
-            stopLinesWrap.appendChild(div);
-          });
-        }
+      } else if (stopLinesWrap) {
+        stopLinesWrap.innerHTML = "";
+        enrichedLines.forEach(({ l, num, clean, fc }) => {
+          const div = document.createElement("div");
+          div.className = "line-badge-item" + (fc ? " has-eta" : "");
+          div.dataset.normCode = clean;
+          div.title = `${clean} - ${l.descricao || ""} (Toque para traçar rota e ver tempo)`;
+          div.innerHTML = `
+            <span class="line-badge-code">${clean || num}</span>
+            <span class="line-badge-name">${l.descricao || ""}</span>
+            ${fc ? `<span class="line-badge-eta">⏱️ ${fc.prev}</span>` : ""}
+          `;
+          div.onclick = () => {
+            selectLineAtStop({
+              lineCode: num,
+              lineName: l.descricao || "",
+              codLinha: l.cod_linha,
+              codIti: fc ? fc.codItinerario : null,
+              forecast: fc
+            }, stop);
+          };
+          stopLinesWrap.appendChild(div);
+        });
       }
     } catch (e) {
       if (stopForecastsList) stopForecastsList.innerHTML = `<div style="color:var(--danger)">Erro ao carregar dados.</div>`;
@@ -5245,10 +5505,13 @@
 
     const candidates = [];
 
-    // 1. Checar servidor local na rede Wi-Fi
-    if (lanBase) {
+    const checkLan = async () => {
+      if (!lanBase) return;
       try {
-        const lanData = await smartFetch(`${lanBase}/api/version`, false);
+        const lanData = await Promise.race([
+          smartFetch(`${lanBase}/api/version`, false),
+          new Promise((res) => setTimeout(() => res(null), 2800))
+        ]);
         if (lanData && lanData.versionCode) {
           const isNewer = lanData.versionCode > localCode || compareSemverStr(lanData.versionName, localName) > 0;
           if (isNewer) {
@@ -5261,10 +5524,10 @@
           }
         }
       } catch (e) {}
-    }
+    };
 
-    // 2. Checar GitHub Releases
-    if (ghRepo && ghRepo.includes("/")) {
+    const checkGh = async () => {
+      if (!ghRepo || !ghRepo.includes("/")) return;
       try {
         const ghData = await smartFetch(`https://api.github.com/repos/${ghRepo}/releases/latest`, false);
         if (ghData && ghData.tag_name && Array.isArray(ghData.assets)) {
@@ -5292,7 +5555,9 @@
           }
         }
       } catch (e) {}
-    }
+    };
+
+    await Promise.all([checkGh(), checkLan()]);
 
     if (candidates.length > 0) {
       candidates.sort((a, b) => (b.versionCode - a.versionCode) || compareSemverStr(b.versionName, a.versionName));
