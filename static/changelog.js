@@ -1,5 +1,15 @@
 window.BUSRADAR_CHANGELOG = [
   {
+    "version": "2.6.2",
+    "date": "Dez/2026",
+    "notes": [
+      "Zoom do mapa reescrito: pinça contínua e suave ancorada nos dedos (60fps), zoom no ponteiro do mouse, duplo toque para aproximar e transição de tiles sem piscada branca.",
+      "Corrigido bug de HTML na aba Parada que ocultava o conteúdo das abas Ônibus e Salvos (paradas e linhas salvas).",
+      "Paradas laranjas ao centro da tela ficam discretas quando há uma linha ou ônibus selecionado, igual aos demais ônibus.",
+      "Removido o botão 'Traçados na Tela' e simplificado o status do GPS para um ícone discreto com LED no topo."
+    ]
+  },
+  {
     "version": "2.6.1",
     "date": "Dez/2026",
     "notes": [

@@ -151,11 +151,11 @@
 
       this.zoomControls.querySelector("#rm-btn-zin").onclick = (e) => {
         e.stopPropagation();
-        this.setZoom(this.zoom + 1);
+        this.animateZoomTo(Math.floor(this.zoom + 0.001) + 1);
       };
       this.zoomControls.querySelector("#rm-btn-zout").onclick = (e) => {
         e.stopPropagation();
-        this.setZoom(this.zoom - 1);
+        this.animateZoomTo(Math.ceil(this.zoom - 0.001) - 1);
       };
     }
 
@@ -214,65 +214,163 @@
       return "OpenStreetMap (100% Livre)";
     }
 
-    renderTiles() {
-      const w = this.container.clientWidth || window.innerWidth || 360;
-      const h = this.container.clientHeight || (window.innerHeight / 2) || 400;
-      const z = this.zoom;
-      const centerPx = this.project(this.center.lat, this.center.lng, z);
-      const topLeftX = centerPx.x - w / 2;
-      const topLeftY = centerPx.y - h / 2;
+    getTileZoom() {
+      return Math.min(Math.max(Math.floor(this.zoom + 0.35), this.minZoom), this.maxZoom);
+    }
 
-      const buffer = 2; // 2 tile buffer around screen margins for smooth scrolling and caching
-      const startCol = Math.floor(topLeftX / 256) - buffer;
-      const endCol = Math.floor((topLeftX + w) / 256) + buffer;
-      const startRow = Math.floor(topLeftY / 256) - buffer;
-      const endRow = Math.floor((topLeftY + h) / 256) + buffer;
+    scheduleUnderlayPrune() {
+      const currentTileZ = this.getTileZoom();
+      let hasCurrent = false;
+      let allCurrentLoaded = true;
+      let hasUnderlay = false;
 
-      const neededKeys = new Set();
-      const maxTile = Math.pow(2, z);
-
-      for (let c = startCol; c <= endCol; c++) {
-        for (let r = startRow; r <= endRow; r++) {
-          if (r < 0 || r >= maxTile) continue;
-          const normC = ((c % maxTile) + maxTile) % maxTile;
-          const key = `${z}_${c}_${r}`;
-          neededKeys.add(key);
-
-          let tileImg = this.tilesMap.get(key);
-          const posX = Math.round(c * 256 - topLeftX);
-          const posY = Math.round(r * 256 - topLeftY);
-
-          if (!tileImg) {
-            tileImg = document.createElement("img");
-            tileImg.className = "rm-tile";
-            tileImg.crossOrigin = "anonymous";
-            tileImg.decoding = "async";
-            tileImg._c = normC;
-            tileImg._r = r;
-            tileImg._z = z;
-
-            tileImg.onerror = () => {
-              const altSub = ["b", "c", "a"][tileImg._c % 3];
-              tileImg.src = `https://${altSub}.tile.openstreetmap.org/${tileImg._z}/${tileImg._c}/${tileImg._r}.png`;
-            };
-
-            const srcUrl = this.getTileUrl(normC, r, z);
-            if (srcUrl) tileImg.src = srcUrl;
-
-            this.tileLayer.appendChild(tileImg);
-            this.tilesMap.set(key, tileImg);
-          }
-
-          tileImg.style.transform = `translate3d(${posX}px, ${posY}px, 0)`;
+      for (const img of this.tilesMap.values()) {
+        if (img._z === currentTileZ) {
+          hasCurrent = true;
+          if (!img._loaded) allCurrentLoaded = false;
+        } else {
+          hasUnderlay = true;
         }
       }
 
-      // Cleanup out of bounds tiles
-      for (const [key, img] of this.tilesMap.entries()) {
-        if (!neededKeys.has(key)) {
-          if (img.parentNode) img.parentNode.removeChild(img);
-          this.tilesMap.delete(key);
+      if (!hasUnderlay) return;
+
+      if (hasCurrent && allCurrentLoaded) {
+        if (this._underlayPruneTimer) {
+          clearTimeout(this._underlayPruneTimer);
+          this._underlayPruneTimer = null;
         }
+        for (const [key, img] of this.tilesMap.entries()) {
+          if (img._z !== currentTileZ) {
+            if (img.parentNode) img.parentNode.removeChild(img);
+            this.tilesMap.delete(key);
+          }
+        }
+        return;
+      }
+
+      if (!this._underlayPruneTimer) {
+        this._underlayPruneTimer = setTimeout(() => {
+          this._underlayPruneTimer = null;
+          const tz = this.getTileZoom();
+          for (const [key, img] of this.tilesMap.entries()) {
+            if (img._z !== tz) {
+              if (img.parentNode) img.parentNode.removeChild(img);
+              this.tilesMap.delete(key);
+            }
+          }
+        }, 1200);
+      }
+    }
+
+    renderTiles(skipNewTiles = false) {
+      const w = this.container.clientWidth || window.innerWidth || 360;
+      const h = this.container.clientHeight || (window.innerHeight / 2) || 400;
+      const tileZ = this.getTileZoom();
+      const scale = Math.pow(2, this.zoom - tileZ);
+      const tileSize = 256 * scale;
+      const centerPx = this.project(this.center.lat, this.center.lng, this.zoom);
+      const topLeftX = centerPx.x - w / 2;
+      const topLeftY = centerPx.y - h / 2;
+
+      const buffer = 1;
+      const startCol = Math.floor(topLeftX / tileSize) - buffer;
+      const endCol = Math.floor((topLeftX + w) / tileSize) + buffer;
+      const startRow = Math.floor(topLeftY / tileSize) - buffer;
+      const endRow = Math.floor((topLeftY + h) / tileSize) + buffer;
+
+      const neededKeys = new Set();
+      const maxTile = Math.pow(2, tileZ);
+
+      let hasLoadedUnderlay = false;
+      for (const img of this.tilesMap.values()) {
+        if (img._z !== tileZ && img._loaded) {
+          hasLoadedUnderlay = true;
+          break;
+        }
+      }
+
+      if (!skipNewTiles) {
+        for (let c = startCol; c <= endCol; c++) {
+          for (let r = startRow; r <= endRow; r++) {
+            if (r < 0 || r >= maxTile) continue;
+            const normC = ((c % maxTile) + maxTile) % maxTile;
+            const key = `${tileZ}_${c}_${r}`;
+            neededKeys.add(key);
+
+            let tileImg = this.tilesMap.get(key);
+            if (!tileImg) {
+              tileImg = document.createElement("img");
+              tileImg.className = "rm-tile";
+              tileImg.crossOrigin = "anonymous";
+              tileImg.decoding = "async";
+              tileImg._c = c;
+              tileImg._normC = normC;
+              tileImg._r = r;
+              tileImg._z = tileZ;
+              tileImg._loaded = false;
+              tileImg.style.zIndex = "2";
+              tileImg.style.opacity = hasLoadedUnderlay ? "0" : "1";
+
+              tileImg.onload = () => {
+                tileImg._loaded = true;
+                tileImg.style.opacity = "1";
+                this.scheduleUnderlayPrune();
+              };
+
+              tileImg.onerror = () => {
+                if (!tileImg._retried) {
+                  tileImg._retried = true;
+                  const altSub = ["b", "c", "a"][tileImg._normC % 3];
+                  tileImg.src = `https://${altSub}.tile.openstreetmap.org/${tileImg._z}/${tileImg._normC}/${tileImg._r}.png`;
+                }
+              };
+
+              const srcUrl = this.getTileUrl(normC, r, tileZ);
+              if (srcUrl) tileImg.src = srcUrl;
+
+              this.tileLayer.appendChild(tileImg);
+              this.tilesMap.set(key, tileImg);
+            }
+          }
+        }
+      }
+
+      // Reposiciona todos os tiles (atuais e underlay suave sem piscada branca)
+      for (const [key, img] of this.tilesMap.entries()) {
+        if (img._z === tileZ) {
+          if (!skipNewTiles && !neededKeys.has(key)) {
+            if (img.parentNode) img.parentNode.removeChild(img);
+            this.tilesMap.delete(key);
+            continue;
+          }
+          const posX = img._c * tileSize - topLeftX;
+          const posY = img._r * tileSize - topLeftY;
+          img.style.zIndex = "2";
+          img.style.transform = `translate3d(${posX.toFixed(2)}px, ${posY.toFixed(2)}px, 0) scale(${(scale + 0.005).toFixed(4)})`;
+        } else {
+          if (Math.abs(img._z - tileZ) > 2 || (!img._loaded && !skipNewTiles)) {
+            if (img.parentNode) img.parentNode.removeChild(img);
+            this.tilesMap.delete(key);
+            continue;
+          }
+          const uScale = Math.pow(2, this.zoom - img._z);
+          const uSize = 256 * uScale;
+          const uPosX = img._c * uSize - topLeftX;
+          const uPosY = img._r * uSize - topLeftY;
+          if (uPosX + uSize < -256 || uPosX > w + 256 || uPosY + uSize < -256 || uPosY > h + 256) {
+            if (img.parentNode) img.parentNode.removeChild(img);
+            this.tilesMap.delete(key);
+            continue;
+          }
+          img.style.zIndex = "1";
+          img.style.opacity = "1";
+          img.style.transform = `translate3d(${uPosX.toFixed(2)}px, ${uPosY.toFixed(2)}px, 0) scale(${(uScale + 0.005).toFixed(4)})`;
+        }
+      }
+
+      if (!skipNewTiles) {
+        this.scheduleUnderlayPrune();
       }
     }
 
@@ -302,22 +400,6 @@
         }
         svgContent += `<polyline points="${trainPointsStr.trim()}" stroke="#0369a1" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" fill="none" opacity="0.8" />`;
         svgContent += `<polyline points="${trainPointsStr.trim()}" stroke="#38bdf8" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5,6" fill="none" opacity="0.95" />`;
-      }
-
-      // 1.8. Corredores de Rotas em Segundo Plano (Traçados discretos dos ônibus visíveis quando zoom >= 15)
-      if (this.showFleetCorridors && this.zoom >= 15 && this.ambientRoutes) {
-        for (const [iti, r] of this.ambientRoutes.entries()) {
-          if (this.routes.has(iti)) continue;
-          if (!r.points || r.points.length === 0) continue;
-          let aStr = "";
-          for (let i = 0; i < r.points.length; i++) {
-            const p = r.points[i];
-            const s = this.latLngToScreen(p.lat, p.lng);
-            aStr += `${Math.round(s.x)},${Math.round(s.y)} `;
-          }
-          const aColor = r.color || "#38bdf8";
-          svgContent += `<polyline points="${aStr.trim()}" stroke="${aColor}" stroke-width="2.8" stroke-dasharray="6,7" stroke-linecap="round" stroke-linejoin="round" fill="none" opacity="0.32" />`;
-        }
       }
 
       // 2. Multi-route Polylines com Animação Marching Dashes no Sentido da Viagem
@@ -549,6 +631,8 @@
         }
         ranked.sort((a, b) => a.dCenter - b.dCenter);
 
+        const hasRouteFocus = Boolean(this.selectedBusId) || Boolean(this.selectedLineCode) || (this.routes && this.routes.size > 0);
+
         for (const item of ranked.slice(0, 10)) {
           const { s, sLat, sLng } = item;
           const pt = this.latLngToScreen(sLat, sLng);
@@ -556,11 +640,14 @@
 
           const key = `center_${s.cod}`;
           const isSel = this.selectedStopCod && String(this.selectedStopCod) === String(s.cod);
+          const isDimmed = hasRouteFocus && !isSel;
+          const stateCls = (isSel ? " selected" : "") + (isDimmed ? " leaflet-center-stop-dimmed" : "");
+          const scaleStr = isDimmed ? " scale(0.76)" : "";
           let el = this.centerStopDoms.get(key);
 
           if (!el) {
             el = document.createElement("div");
-            el.className = "rm-marker leaflet-center-stop-icon" + (isSel ? " selected" : "");
+            el.className = "rm-marker leaflet-center-stop-icon" + stateCls;
             el._stop = s;
             el.title = `Parada ${s.descricao || s.desc || s.cod}`;
             el.onclick = (e) => {
@@ -576,10 +663,10 @@
             this.centerStopsLayer.appendChild(el);
           } else {
             el._stop = s;
-            el.className = "rm-marker leaflet-center-stop-icon" + (isSel ? " selected" : "");
+            el.className = "rm-marker leaflet-center-stop-icon" + stateCls;
           }
 
-          el.style.transform = `translate3d(${Math.round(pt.x)}px, ${Math.round(pt.y)}px, 0) translate(-50%, -50%)`;
+          el.style.transform = `translate3d(${Math.round(pt.x)}px, ${Math.round(pt.y)}px, 0) translate(-50%, -50%)${scaleStr}`;
           newDoms.set(key, el);
         }
       }
@@ -912,10 +999,58 @@
       this.renderCenterStopsMarkers();
     }
 
-    render() {
-      this.renderTiles();
+    render(skipNewTiles = false) {
+      this.renderTiles(skipNewTiles);
       this.renderSvg();
       this.renderMarkers();
+    }
+
+    zoomAroundPoint(targetZoom, screenX, screenY, skipNewTiles = false) {
+      const clamped = Math.round(Math.min(Math.max(targetZoom, this.minZoom), this.maxZoom) * 1000) / 1000;
+      const w = this.container.clientWidth || window.innerWidth || 360;
+      const h = this.container.clientHeight || (window.innerHeight / 2) || 400;
+      const ax = screenX !== null && screenX !== undefined ? screenX : w / 2;
+      const ay = screenY !== null && screenY !== undefined ? screenY : h / 2;
+
+      const anchorGeo = this.screenToLatLng(ax, ay);
+      this.zoom = clamped;
+      const anchorWorld = this.project(anchorGeo.lat, anchorGeo.lng, this.zoom);
+      this.center = this.unproject(anchorWorld.x - (ax - w / 2), anchorWorld.y - (ay - h / 2), this.zoom);
+      this.render(skipNewTiles);
+    }
+
+    animateZoomTo(targetZoom, screenX = null, screenY = null, duration = 180) {
+      if (this._zoomAnimRaf) {
+        cancelAnimationFrame(this._zoomAnimRaf);
+        this._zoomAnimRaf = null;
+      }
+      const clampedTarget = Math.min(Math.max(targetZoom, this.minZoom), this.maxZoom);
+      const startZoom = this.zoom;
+      if (Math.abs(clampedTarget - startZoom) < 0.005) return;
+
+      const w = this.container.clientWidth || window.innerWidth || 360;
+      const h = this.container.clientHeight || (window.innerHeight / 2) || 400;
+      const ax = screenX !== null && screenX !== undefined ? screenX : w / 2;
+      const ay = screenY !== null && screenY !== undefined ? screenY : h / 2;
+      const anchorGeo = this.screenToLatLng(ax, ay);
+      const startTime = performance.now();
+
+      const step = (now) => {
+        const t = Math.min(1, (now - startTime) / duration);
+        const eased = 1 - Math.pow(1 - t, 3);
+        this.zoom = Math.round((startZoom + (clampedTarget - startZoom) * eased) * 1000) / 1000;
+        const anchorWorld = this.project(anchorGeo.lat, anchorGeo.lng, this.zoom);
+        this.center = this.unproject(anchorWorld.x - (ax - w / 2), anchorWorld.y - (ay - h / 2), this.zoom);
+        this.render(t < 1);
+
+        if (t < 1) {
+          this._zoomAnimRaf = requestAnimationFrame(step);
+        } else {
+          this._zoomAnimRaf = null;
+          this.trigger("moveend", this.center);
+        }
+      };
+      this._zoomAnimRaf = requestAnimationFrame(step);
     }
 
     bindEvents() {
@@ -925,11 +1060,41 @@
       let diffX = 0;
       let diffY = 0;
       let hasDragged = false;
-      let initialPinchDist = null;
-      let lastPinchStepTime = 0;
       let rafPending = false;
 
+      // Estado do gesto de pinça contínuo (zoom + pan simultâneo ancorado nos dedos)
+      let isPinching = false;
+      let pinchStartDist = 0;
+      let pinchStartZoom = this.zoom;
+      let pinchAnchorGeo = null;
+      let pinchLatestDist = 0;
+      let pinchLatestMidX = 0;
+      let pinchLatestMidY = 0;
+      let pinchRafPending = false;
+      let pinchCooldownUntil = 0;
+
+      // Double-tap zoom (mobile)
+      let lastTapTime = 0;
+      let lastTapX = 0;
+      let lastTapY = 0;
+
+      const commitActivePan = () => {
+        if (isDown && hasDragged) {
+          this.world.style.transform = "translate3d(0, 0, 0)";
+          const w = this.container.clientWidth || 360;
+          const h = this.container.clientHeight || 400;
+          this.center = this.screenToLatLng(w / 2 - diffX, h / 2 - diffY);
+          diffX = 0;
+          diffY = 0;
+        }
+        isDown = false;
+      };
+
       const onStart = (clientX, clientY) => {
+        if (this._zoomAnimRaf) {
+          cancelAnimationFrame(this._zoomAnimRaf);
+          this._zoomAnimRaf = null;
+        }
         isDown = true;
         hasDragged = false;
         startX = clientX;
@@ -947,7 +1112,7 @@
           rafPending = true;
           requestAnimationFrame(() => {
             rafPending = false;
-            if (isDown && (Math.abs(diffX) > 8 || Math.abs(diffY) > 8)) {
+            if (isDown && (Math.abs(diffX) > 6 || Math.abs(diffY) > 6)) {
               hasDragged = true;
               this.world.style.transform = `translate3d(${diffX}px, ${diffY}px, 0)`;
             }
@@ -964,14 +1129,14 @@
           const w = this.container.clientWidth || 360;
           const h = this.container.clientHeight || 400;
           this.center = this.screenToLatLng(w / 2 - diffX, h / 2 - diffY);
-          // Preserve existing tile DOM nodes across pans for zero stutter
-          this.render();
+          this.render(false);
           this.trigger("moveend", this.center);
         }
       };
 
       // Mouse events
       this.viewport.addEventListener("mousedown", (e) => {
+        if (e.target && e.target.closest && e.target.closest(".rm-zoom-controls")) return;
         onStart(e.clientX, e.clientY);
       });
       window.addEventListener("mousemove", (e) => {
@@ -981,19 +1146,33 @@
         onEnd();
       });
 
-      // Touch events (Single finger pan & Smooth Pinch zoom)
+      // Touch events (Single finger pan, Double-tap zoom & 60fps Continuous Pinch zoom)
       this.viewport.addEventListener(
         "touchstart",
         (e) => {
-          if (e.touches.length === 1) {
+          if (e.target && e.target.closest && e.target.closest(".rm-zoom-controls")) return;
+          if (e.touches.length === 1 && Date.now() >= pinchCooldownUntil) {
             onStart(e.touches[0].clientX, e.touches[0].clientY);
           } else if (e.touches.length === 2) {
-            isDown = false;
-            initialPinchDist = Math.hypot(
-              e.touches[0].clientX - e.touches[1].clientX,
-              e.touches[0].clientY - e.touches[1].clientY
-            );
-            lastPinchStepTime = Date.now();
+            if (this._zoomAnimRaf) {
+              cancelAnimationFrame(this._zoomAnimRaf);
+              this._zoomAnimRaf = null;
+            }
+            commitActivePan();
+            hasDragged = true;
+            isPinching = true;
+
+            const rect = this.viewport.getBoundingClientRect();
+            const t0 = e.touches[0];
+            const t1 = e.touches[1];
+            pinchStartDist = Math.max(10, Math.hypot(t0.clientX - t1.clientX, t0.clientY - t1.clientY));
+            pinchStartZoom = this.zoom;
+            const midX = (t0.clientX + t1.clientX) / 2 - rect.left;
+            const midY = (t0.clientY + t1.clientY) / 2 - rect.top;
+            pinchAnchorGeo = this.screenToLatLng(midX, midY);
+            pinchLatestDist = pinchStartDist;
+            pinchLatestMidX = midX;
+            pinchLatestMidY = midY;
           }
         },
         { passive: true }
@@ -1002,34 +1181,86 @@
       this.viewport.addEventListener(
         "touchmove",
         (e) => {
-          if (e.touches.length === 1) {
-            onMove(e.touches[0].clientX, e.touches[0].clientY);
-          } else if (e.touches.length === 2 && initialPinchDist) {
-            const currentDist = Math.hypot(
-              e.touches[0].clientX - e.touches[1].clientX,
-              e.touches[0].clientY - e.touches[1].clientY
-            );
-            const now = Date.now();
-            if (now - lastPinchStepTime >= 280) {
-              const ratio = currentDist / initialPinchDist;
-              if (ratio >= 1.35) {
-                this.setZoom(this.zoom + 1);
-                initialPinchDist = currentDist;
-                lastPinchStepTime = now;
-              } else if (ratio <= 0.74) {
-                this.setZoom(this.zoom - 1);
-                initialPinchDist = currentDist;
-                lastPinchStepTime = now;
-              }
+          if (isPinching && e.touches.length === 2 && pinchAnchorGeo) {
+            e.preventDefault();
+            const rect = this.viewport.getBoundingClientRect();
+            const t0 = e.touches[0];
+            const t1 = e.touches[1];
+            pinchLatestDist = Math.max(10, Math.hypot(t0.clientX - t1.clientX, t0.clientY - t1.clientY));
+            pinchLatestMidX = (t0.clientX + t1.clientX) / 2 - rect.left;
+            pinchLatestMidY = (t0.clientY + t1.clientY) / 2 - rect.top;
+
+            if (!pinchRafPending) {
+              pinchRafPending = true;
+              requestAnimationFrame(() => {
+                pinchRafPending = false;
+                if (!isPinching || !pinchAnchorGeo) return;
+                const ratio = pinchLatestDist / pinchStartDist;
+                const nextZoom = Math.min(Math.max(pinchStartZoom + Math.log2(ratio), this.minZoom), this.maxZoom);
+                this.zoom = Math.round(nextZoom * 1000) / 1000;
+                const w = this.container.clientWidth || window.innerWidth || 360;
+                const h = this.container.clientHeight || (window.innerHeight / 2) || 400;
+                const anchorWorld = this.project(pinchAnchorGeo.lat, pinchAnchorGeo.lng, this.zoom);
+                this.center = this.unproject(
+                  anchorWorld.x - (pinchLatestMidX - w / 2),
+                  anchorWorld.y - (pinchLatestMidY - h / 2),
+                  this.zoom
+                );
+                this.render(true);
+              });
             }
+          } else if (e.touches.length === 1 && !isPinching && Date.now() >= pinchCooldownUntil) {
+            onMove(e.touches[0].clientX, e.touches[0].clientY);
           }
         },
-        { passive: true }
+        { passive: false }
       );
 
-      this.viewport.addEventListener("touchend", () => {
-        initialPinchDist = null;
-        onEnd();
+      const finishTouch = (e) => {
+        if (isPinching) {
+          if (e.touches.length < 2) {
+            isPinching = false;
+            pinchAnchorGeo = null;
+            pinchCooldownUntil = Date.now() + 140;
+            this.render(false);
+            this.trigger("moveend", this.center);
+          }
+          return;
+        }
+        if (e.touches.length === 0) {
+          const wasTap = isDown && !hasDragged;
+          onEnd();
+          if (wasTap && e.changedTouches && e.changedTouches.length === 1) {
+            const target = e.target;
+            if (target && target.closest && target.closest(".rm-marker, .rm-zoom-controls")) {
+              lastTapTime = 0;
+              return;
+            }
+            const t = e.changedTouches[0];
+            const now = Date.now();
+            const dist = Math.hypot(t.clientX - lastTapX, t.clientY - lastTapY);
+            if (now - lastTapTime < 290 && dist < 38) {
+              const rect = this.viewport.getBoundingClientRect();
+              this.animateZoomTo(this.zoom + 1, t.clientX - rect.left, t.clientY - rect.top);
+              lastTapTime = 0;
+            } else {
+              lastTapTime = now;
+              lastTapX = t.clientX;
+              lastTapY = t.clientY;
+            }
+          }
+        }
+      };
+
+      this.viewport.addEventListener("touchend", finishTouch);
+      this.viewport.addEventListener("touchcancel", finishTouch);
+
+      // Double-click zoom on desktop
+      this.viewport.addEventListener("dblclick", (e) => {
+        if (e.target && e.target.closest && e.target.closest(".rm-marker, .rm-zoom-controls")) return;
+        e.preventDefault();
+        const rect = this.viewport.getBoundingClientRect();
+        this.animateZoomTo(this.zoom + 1, e.clientX - rect.left, e.clientY - rect.top);
       });
 
       // Map Click (for location picker)
@@ -1043,22 +1274,27 @@
         }
       });
 
-      // Mouse Wheel Zoom (Scroll do mouse no PC)
-      let wheelDebounceTimer = null;
+      // Mouse Wheel Zoom ancorado no ponteiro do mouse
+      let wheelMoveendTimer = null;
       this.viewport.addEventListener(
         "wheel",
         (e) => {
           e.preventDefault();
-          if (wheelDebounceTimer) return;
-          wheelDebounceTimer = setTimeout(() => {
-            wheelDebounceTimer = null;
-          }, 120);
-
-          if (e.deltaY < 0) {
-            this.setZoom(this.zoom + 1);
-          } else if (e.deltaY > 0) {
-            this.setZoom(this.zoom - 1);
+          if (this._zoomAnimRaf) {
+            cancelAnimationFrame(this._zoomAnimRaf);
+            this._zoomAnimRaf = null;
           }
+          const rect = this.viewport.getBoundingClientRect();
+          const mx = e.clientX - rect.left;
+          const my = e.clientY - rect.top;
+          const step = -Math.sign(e.deltaY) * Math.min(0.65, Math.max(0.28, Math.abs(e.deltaY) / 220));
+          this.zoomAroundPoint(this.zoom + step, mx, my, false);
+
+          if (wheelMoveendTimer) clearTimeout(wheelMoveendTimer);
+          wheelMoveendTimer = setTimeout(() => {
+            wheelMoveendTimer = null;
+            this.trigger("moveend", this.center);
+          }, 220);
         },
         { passive: false }
       );
@@ -1170,17 +1406,14 @@
     setSelection(busId = null, lineCode = null) {
       this.selectedBusId = busId || null;
       this.selectedLineCode = lineCode || null;
+      this.renderCenterStopsMarkers();
       this.renderVehiclesMarkers();
-    }
-
-    setShowFleetCorridors(show) {
-      this.showFleetCorridors = Boolean(show);
-      this.renderSvg();
     }
 
     setRoutes(routesMap) {
       this.routes = routesMap;
       this.renderSvg();
+      this.renderCenterStopsMarkers();
       this.renderVehiclesMarkers();
     }
 
@@ -1420,7 +1653,22 @@
   }
 
   // --- DOM Elements ---
-  const statusText = document.getElementById("status-text");
+  const statusIndicator = document.getElementById("status-indicator");
+  let currentGpsStatusText = "Buscando GPS...";
+  function setGpsStatus(state, label) {
+    currentGpsStatusText = label || "Buscando GPS...";
+    if (!statusIndicator) return;
+    statusIndicator.classList.remove("searching", "connected", "fallback");
+    statusIndicator.classList.add(state || "searching");
+    statusIndicator.title = currentGpsStatusText;
+    statusIndicator.setAttribute("aria-label", currentGpsStatusText);
+  }
+  if (statusIndicator) {
+    statusIndicator.addEventListener("click", () => {
+      showToast(`🛰️ ${currentGpsStatusText}`);
+      detectUserLocation();
+    });
+  }
   const activeBusesCount = document.getElementById("active-buses-count");
   const labelOrigin = document.getElementById("label-origin");
   const labelDest = document.getElementById("label-dest");
@@ -1902,13 +2150,13 @@
         map.setView(userCoords.lat, userCoords.lng, 16);
       }
     }
-    if (statusText) statusText.textContent = "GPS Conectado";
+    setGpsStatus("connected", "GPS Conectado");
     logMsg(`GPS Nativo recebido: ${fLat.toFixed(5)}, ${fLng.toFixed(5)}`);
     triggerDataRefresh();
   };
 
   function detectUserLocation() {
-    if (statusText) statusText.textContent = "Buscando GPS...";
+    setGpsStatus("searching", "Buscando GPS...");
 
     // 1. Android Native GPS Provider
     if (window.AndroidBridge && typeof window.AndroidBridge.requestGpsLocation === "function") {
@@ -1945,13 +2193,13 @@
               map.setView(userCoords.lat, userCoords.lng, 16);
             }
           }
-          if (statusText) statusText.textContent = "GPS Conectado";
+          setGpsStatus("connected", "GPS Conectado");
           logMsg(`GPS Web recebido: ${userCoords.lat.toFixed(5)}, ${userCoords.lng.toFixed(5)}`);
           triggerDataRefresh();
         },
         (err) => {
           logMsg(`GPS Web indisponível: ${err.message}. Mantendo Centro de Canoas.`);
-          if (statusText) statusText.textContent = "Centro de Canoas";
+          setGpsStatus("fallback", "GPS indisponível (Centro de Canoas)");
         },
         { timeout: 7000, enableHighAccuracy: true, maximumAge: 10000 }
       );
@@ -2013,7 +2261,6 @@
       routeVehiclesMap.clear();
       persistentVehicleStore.clear();
       itineraryPointsCache.clear();
-      if (map && map.ambientRoutes) map.ambientRoutes.clear();
 
       // 2. Limpa marcadores genéricos do mapa para recarregar do zero
       if (map) {
@@ -3147,55 +3394,6 @@
     }
   }
 
-  async function updateAmbientCorridors(vehicles) {
-    if (!map || !map.showFleetCorridors || map.getZoom() < 15) {
-      if (map && map.ambientRoutes && map.ambientRoutes.size > 0) {
-        map.ambientRoutes.clear();
-        map.renderSvg();
-      }
-      return;
-    }
-
-    const visibleItis = new Set();
-    const veicList = vehicles || map.vehicles || [];
-    for (const v of veicList) {
-      if (v.codIti && !activeRoutes.has(parseInt(v.codIti, 10)) && !activeRoutes.has(v.codIti)) {
-        visibleItis.add(parseInt(v.codIti, 10));
-      }
-    }
-
-    const itisToFetch = [...visibleItis].slice(0, 8);
-    let changed = false;
-
-    await Promise.all(itisToFetch.map(async (iti) => {
-      if (itineraryPointsCache.has(iti)) {
-        if (!map.ambientRoutes.has(iti)) {
-          map.ambientRoutes.set(iti, { points: itineraryPointsCache.get(iti), color: "#38bdf8" });
-          changed = true;
-        }
-        return;
-      }
-      try {
-        const fallbackUrl = `${SIU_BASE}/V3/buscarItinerario/${iti}/0/POA/retornoJSONItinerario`;
-        const data = await smartFetch(fallbackUrl, true);
-        const pts = data.route || data.itinerarios || [];
-        if (pts.length > 0) {
-          const formatted = pts.map((p) => ({
-            lat: parseFloat(p.coordY),
-            lng: parseFloat(p.coordX)
-          }));
-          itineraryPointsCache.set(iti, formatted);
-          map.ambientRoutes.set(iti, { points: formatted, color: "#38bdf8" });
-          changed = true;
-        }
-      } catch (e) {}
-    }));
-
-    if (changed && map) {
-      map.renderSvg();
-    }
-  }
-
   async function fetchBusesForIti(codIti) {
     codIti = parseInt(codIti, 10);
     if (!codIti) return;
@@ -3266,9 +3464,6 @@
     }
 
     renderVehicles(combined);
-    if (map && map.showFleetCorridors && map.getZoom() >= 15) {
-      updateAmbientCorridors(combined);
-    }
   }
 
   async function fetchBusesAround(lat, lng) {
@@ -4452,26 +4647,6 @@
     renderFavoritesTab();
   }
 
-  const btnToggleCorridors = document.getElementById("btn-toggle-corridors");
-  if (btnToggleCorridors) {
-    btnToggleCorridors.addEventListener("click", () => {
-      const isActive = btnToggleCorridors.classList.toggle("active");
-      if (map) {
-        map.setShowFleetCorridors(isActive);
-        if (isActive) {
-          if (map.getZoom() < 15) {
-            showToast("🛣️ Traçados ativados! Dê mais zoom para ver as rotas nas ruas.");
-          } else {
-            showToast("🛣️ Traçados discretos dos ônibus na tela ativados!");
-          }
-          updateAmbientCorridors();
-        } else {
-          showToast("🛣️ Traçados em tela desativados.");
-        }
-      }
-    });
-  }
-
   if (btnClearAllRoutes) {
     btnClearAllRoutes.addEventListener("click", () => {
       activeRoutes.clear();
@@ -5012,7 +5187,7 @@
         : "GPS: Aguardando...";
     }
     if (devTilesInfo && map) {
-      devTilesInfo.textContent = `🔍 Zoom: ${map.getZoom()} (OpenStreetMap)`;
+      devTilesInfo.textContent = `🔍 Zoom: ${map.getZoom().toFixed(1)} (OpenStreetMap)`;
     }
   }
 

@@ -112,6 +112,49 @@ header {
   animation: spin 1s linear infinite;
 }
 
+.gps-status-btn {
+  position: relative;
+}
+
+.gps-status-btn .gps-icon-glyph {
+  font-size: 0.95rem;
+  line-height: 1;
+}
+
+.gps-status-btn .status-dot {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  border: 1px solid var(--bg-card);
+  background-color: #f59e0b;
+}
+
+.gps-status-btn.searching .status-dot {
+  background-color: #f59e0b;
+  animation: gpsDotPulse 1.2s ease-in-out infinite;
+}
+
+.gps-status-btn.connected {
+  border-color: rgba(16, 185, 129, 0.55);
+}
+
+.gps-status-btn.connected .status-dot {
+  background-color: #10b981;
+  box-shadow: 0 0 6px rgba(16, 185, 129, 0.85);
+}
+
+.gps-status-btn.fallback .status-dot {
+  background-color: #94a3b8;
+}
+
+@keyframes gpsDotPulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.35; transform: scale(0.75); }
+}
+
 @keyframes spin {
   100% { transform: rotate(360deg); }
 }
@@ -222,7 +265,7 @@ header {
   right: 10px;
   z-index: 500;
   display: flex;
-  justify-content: space-between;
+  justify-content: flex-start;
   gap: 8px;
   pointer-events: none;
 }
@@ -473,29 +516,6 @@ header {
   background: rgba(16, 185, 129, 0.2);
   border-color: rgba(16, 185, 129, 0.5);
   color: #34d399;
-}
-
-.btn-toggle-corridors {
-  background: rgba(15, 23, 42, 0.85);
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  color: var(--text-muted);
-  border-radius: 8px;
-  padding: 5px 9px;
-  font-size: 0.72rem;
-  font-weight: 700;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  backdrop-filter: blur(8px);
-  transition: all 0.2s ease;
-}
-
-.btn-toggle-corridors.active {
-  background: rgba(37, 99, 235, 0.35);
-  border-color: #38bdf8;
-  color: #ffffff;
-  box-shadow: 0 0 10px rgba(56, 189, 248, 0.4);
 }
 
 .fav-card-actions {
@@ -1299,6 +1319,22 @@ header {
   background: #fbbf24;
   box-shadow: 0 0 0 4px rgba(56, 189, 248, 0.75), 0 3px 10px rgba(0, 0, 0, 0.75);
   z-index: 50 !important;
+  opacity: 1 !important;
+  filter: none !important;
+}
+
+.leaflet-center-stop-icon.leaflet-center-stop-dimmed {
+  opacity: 0.24 !important;
+  filter: grayscale(65%) brightness(0.8);
+  z-index: 12 !important;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+}
+
+.leaflet-center-stop-icon.leaflet-center-stop-dimmed:hover,
+.leaflet-center-stop-icon.leaflet-center-stop-dimmed:active {
+  opacity: 0.92 !important;
+  filter: none;
+  z-index: 50 !important;
 }
 
 .leaflet-center-stop-tag {
@@ -1559,9 +1595,11 @@ header {
   height: 256px;
   top: 0;
   left: 0;
+  transform-origin: 0 0;
   user-select: none;
   -webkit-user-select: none;
   pointer-events: none;
+  transition: opacity 0.14s ease-out;
 }
 
 .rm-svg-layer {

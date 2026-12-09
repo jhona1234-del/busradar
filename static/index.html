@@ -7,7 +7,7 @@
   <title>BusRadar</title>
   
   <link rel="manifest" href="manifest.json">
-  <link rel="stylesheet" href="style.css?v=2.6.1" />
+  <link rel="stylesheet" href="style.css?v=2.6.2" />
 
   <!-- Global Diagnostic Logger & Fatal Error Handler -->
   <script>
@@ -40,8 +40,8 @@
           fetch("/api/log", { method: "POST", headers: { "Content-Type": "text/plain" }, body: fatal }).catch(() => {});
         } catch (e) {}
       }
-      const st = document.getElementById("status-text");
-      if (st) st.textContent = "Erro JS: " + msg + " (" + lin + ":" + col + ")";
+      const st = document.getElementById("status-indicator");
+      if (st) st.title = "Erro JS: " + msg + " (" + line + ":" + col + ")";
       return false;
     };
   </script>
@@ -58,6 +58,10 @@
       </div>
     </div>
     <div class="header-actions">
+      <button id="status-indicator" class="btn-icon gps-status-btn searching" title="Buscando GPS..." aria-label="Status do GPS">
+        <span class="gps-icon-glyph">🛰️</span>
+        <span class="status-dot"></span>
+      </button>
       <a id="btn-header-download" href="BusRadar.apk" download="BusRadar.apk" class="btn-icon" title="Baixar Aplicativo Android (.apk)" style="display:none;text-decoration:none;align-items:center;justify-content:center;color:#10b981;font-weight:bold;">📥</a>
       <button id="btn-refresh" class="btn-icon" title="Atualizar dados">🔄</button>
       <button id="btn-my-loc" class="btn-icon" title="Minha Localização (GPS)">📍</button>
@@ -82,16 +86,9 @@
     <!-- Map Area -->
     <div id="map-container">
       <div class="map-floating-bar">
-        <div class="map-pill" id="status-indicator">
-          <span class="status-dot"></span>
-          <span id="status-text">Iniciando...</span>
-        </div>
         <div class="map-pill" id="active-buses-count">
           🚌 Buscando ônibus...
         </div>
-        <button id="btn-toggle-corridors" class="btn-toggle-corridors" title="Alternar linhas dos ônibus na tela (Zoom >= 15)">
-          <span>🛣️</span> <span>Traçados na Tela</span>
-        </button>
       </div>
 
       <!-- Multi-Route Overlay Tray (Max 5 lines) -->
@@ -225,7 +222,6 @@
             </div>
           </div>
 
-          <div style="font-size:0.72rem;font-weight:700;color:var(--text-muted);text-transform:uppercase;margin:6px 0;">
           <div id="stop-selected-line-banner" style="display:none;background:linear-gradient(135deg,rgba(37,99,235,0.2),rgba(16,185,129,0.15));border:1px solid #38bdf8;border-radius:12px;padding:10px 12px;margin:8px 0;"></div>
 
           <div style="font-size:0.72rem;font-weight:700;color:var(--text-muted);text-transform:uppercase;margin:6px 0;">
@@ -361,7 +357,7 @@
           <img src="icon.png" style="width:38px;height:38px;border-radius:10px;" alt="Logo" />
           <div>
             <div style="font-size:1.05rem;font-weight:800;color:#fff;">BusRadar</div>
-            <div id="about-version-label" style="font-size:0.72rem;color:var(--accent-light);">Versão 2.6.1</div>
+            <div id="about-version-label" style="font-size:0.72rem;color:var(--accent-light);">Versão 2.6.2</div>
           </div>
         </div>
         <button id="btn-close-about" class="btn-modal-close">✕</button>
@@ -388,7 +384,7 @@
             <span style="font-size:1.8rem;">📥</span>
             <div>
               <div style="font-size:0.95rem;font-weight:800;color:#fff;">Baixar Aplicativo Android (.apk)</div>
-              <div style="font-size:0.72rem;color:rgba(255,255,255,0.9);font-weight:500;">Versão 2.6.1 Oficial • Instalar / Atualizar</div>
+              <div style="font-size:0.72rem;color:rgba(255,255,255,0.9);font-weight:500;">Versão 2.6.2 Oficial • Instalar / Atualizar</div>
             </div>
           </div>
           <span class="btn-download-badge">APK ⬇️</span>
@@ -563,7 +559,7 @@
   <!-- Toast -->
   <div class="toast-notice" id="toast-notice"></div>
 
-  <script src="changelog.js?v=2.6.1"></script>
-  <script src="app.js?v=2.6.1"></script>
+  <script src="changelog.js?v=2.6.2"></script>
+  <script src="app.js?v=2.6.2"></script>
 </body>
 </html>
