@@ -7,7 +7,7 @@
   <title>BusRadar</title>
   
   <link rel="manifest" href="manifest.json">
-  <link rel="stylesheet" href="style.css?v=2.7.0" />
+  <link rel="stylesheet" href="style.css?v=2.7.1" />
 
   <!-- Global Diagnostic Logger & Fatal Error Handler -->
   <script>
@@ -58,6 +58,7 @@
       </div>
     </div>
     <div class="header-actions">
+      <button id="btn-quick-search" class="btn-icon" title="Buscar linha ou endereço">🔍</button>
       <button id="status-indicator" class="btn-icon gps-status-btn searching" title="Buscando GPS..." aria-label="Status do GPS">
         <span class="gps-icon-glyph">🛰️</span>
         <span class="status-dot"></span>
@@ -90,6 +91,9 @@
           🚌 Buscando ônibus...
         </div>
       </div>
+
+      <!-- Active Boarding/Alighting Alarm Banner -->
+      <div id="active-alarm-banner" class="active-alarm-banner" style="display:none;"></div>
 
       <!-- Multi-Route Overlay Tray (Max 5 lines) -->
       <div class="active-routes-tray" id="active-routes-tray">
@@ -216,9 +220,10 @@
               <button class="btn-fav-toggle" id="btn-fav-stop">⭐ Salvar</button>
             </div>
             <!-- Quick Route Set Buttons -->
-            <div class="stop-route-actions" style="display:flex;gap:6px;margin-top:8px;">
-              <button class="btn-small btn-stop-route" id="btn-set-stop-orig" style="flex:1;">📍 Usar como Origem</button>
-              <button class="btn-small btn-stop-route" id="btn-set-stop-dest" style="flex:1;">🎯 Usar como Destino</button>
+            <div class="stop-route-actions" style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap;">
+              <button class="btn-small btn-stop-route" id="btn-set-stop-orig" style="flex:1;">📍 Origem</button>
+              <button class="btn-small btn-stop-route" id="btn-set-stop-dest" style="flex:1;">🎯 Destino</button>
+              <button class="btn-small btn-stop-route" id="btn-alarm-stop" style="flex:1;background:rgba(245,158,11,0.16);border-color:rgba(245,158,11,0.5);color:#fbbf24;">🔔 Avisar Embarque</button>
             </div>
           </div>
 
@@ -282,6 +287,30 @@
 
       <!-- TAB 4: Favoritos / Salvos -->
       <div id="tab-favs" class="tab-content">
+        <!-- Trajetos Rápidos: Casa / Trabalho (Multi-linha em 1 toque) -->
+        <div class="fav-section-title" style="display:flex;justify-content:space-between;align-items:center;">
+          <span>⚡ Trajetos Rápidos (Casa / Trabalho)</span>
+          <small style="color:var(--accent-light);font-size:0.68rem;font-weight:normal;">Multi-linha em 1 toque</small>
+        </div>
+        <div class="commute-grid" id="commute-presets-grid">
+          <div class="commute-card" id="commute-card-home">
+            <div class="commute-card-head">
+              <span class="commute-card-title">🏠 Ir para Casa</span>
+              <button class="btn-small commute-cfg-btn" data-commute="home" title="Configurar parada e linhas">⚙️</button>
+            </div>
+            <div class="commute-card-meta" id="commute-meta-home">Toque em ⚙️ para definir parada e linhas (ex: 5103, 5106)</div>
+            <div class="commute-live-box" id="commute-live-home"></div>
+          </div>
+          <div class="commute-card" id="commute-card-work">
+            <div class="commute-card-head">
+              <span class="commute-card-title">💼 Ir para Trabalho</span>
+              <button class="btn-small commute-cfg-btn" data-commute="work" title="Configurar parada e linhas">⚙️</button>
+            </div>
+            <div class="commute-card-meta" id="commute-meta-work">Toque em ⚙️ para definir parada e linhas</div>
+            <div class="commute-live-box" id="commute-live-work"></div>
+          </div>
+        </div>
+
         <!-- Casa Salva Card -->
         <div class="fav-section-title">🏠 Local de Casa Salvo</div>
         <div class="route-setup-card" id="home-saved-card" style="margin-bottom:12px;">
@@ -357,7 +386,7 @@
           <img src="icon.png" style="width:38px;height:38px;border-radius:10px;" alt="Logo" />
           <div>
             <div style="font-size:1.05rem;font-weight:800;color:#fff;">BusRadar</div>
-            <div id="about-version-label" style="font-size:0.72rem;color:var(--accent-light);">Versão 2.7.0</div>
+            <div id="about-version-label" style="font-size:0.72rem;color:var(--accent-light);">Versão 2.7.1</div>
           </div>
         </div>
         <button id="btn-close-about" class="btn-modal-close">✕</button>
@@ -384,7 +413,7 @@
             <span style="font-size:1.8rem;">📥</span>
             <div>
               <div style="font-size:0.95rem;font-weight:800;color:#fff;">Baixar Aplicativo Android (.apk)</div>
-              <div style="font-size:0.72rem;color:rgba(255,255,255,0.9);font-weight:500;">Versão 2.7.0 Oficial • Instalar / Atualizar</div>
+              <div style="font-size:0.72rem;color:rgba(255,255,255,0.9);font-weight:500;">Versão 2.7.1 Oficial • Instalar / Atualizar</div>
             </div>
           </div>
           <span class="btn-download-badge">APK ⬇️</span>
@@ -409,7 +438,7 @@
         <div id="apk-updater-card" style="display:none;background:rgba(37,99,235,0.12);border:1px solid rgba(59,130,246,0.4);border-radius:12px;padding:12px;margin-bottom:14px;">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">
             <span style="font-size:0.82rem;font-weight:800;color:#60a5fa;">⚡ Atualização Instantânea (OTA)</span>
-            <span id="apk-current-version" style="font-size:0.68rem;color:#94a3b8;font-weight:700;">v2.7.0</span>
+            <span id="apk-current-version" style="font-size:0.68rem;color:#94a3b8;font-weight:700;">v2.7.1</span>
           </div>
           <div id="apk-update-status" style="font-size:0.72rem;color:#e2e8f0;margin-bottom:8px;line-height:1.35;">
             Busca novidades no GitHub e atualiza internamente em segundos, sem passar pelo instalador do Android.
@@ -435,6 +464,15 @@
               <b style="font-size:0.84rem;color:#fff;display:block;">🚆 Exibir Linha do Trem (Trensurb)</b>
               <small style="display:block;color:var(--text-muted);font-size:0.7rem;margin-top:2px;line-height:1.3;">
                 Mostra estações e trens em tempo real no mapa. Desmarque para foco só em ônibus.
+              </small>
+            </div>
+          </label>
+          <label style="display:flex;align-items:flex-start;gap:10px;cursor:pointer;margin:0;padding-top:10px;border-top:1px solid rgba(255,255,255,0.08);">
+            <input type="checkbox" id="chk-dark-map" style="width:18px;height:18px;margin-top:2px;accent-color:#6366f1;cursor:pointer;" />
+            <div>
+              <b style="font-size:0.84rem;color:#c7d2fe;display:block;">🌙 Modo Noturno no Mapa</b>
+              <small style="display:block;color:var(--text-muted);font-size:0.7rem;margin-top:2px;line-height:1.3;">
+                Aplica filtro escuro nos tiles do mapa para maior conforto visual à noite.
               </small>
             </div>
           </label>
@@ -551,10 +589,88 @@
     </div>
   </div>
 
+  <!-- Quick Search Modal (Lupa no topo: Linhas + Endereços) -->
+  <div id="quick-search-modal" class="modal-backdrop" style="display:none;">
+    <div class="modal-card" style="max-width:440px;">
+      <div class="modal-header">
+        <div style="display:flex;align-items:center;gap:8px;">
+          <span style="font-size:1.2rem;">🔍</span>
+          <div>
+            <div style="font-size:0.98rem;font-weight:800;color:#fff;">Busca Rápida</div>
+            <div style="font-size:0.7rem;color:var(--accent-light);">Número/nome da linha ou endereço no mapa</div>
+          </div>
+        </div>
+        <button id="btn-close-quick-search" class="btn-modal-close">✕</button>
+      </div>
+      <div class="modal-body" style="padding:12px;">
+        <div style="display:flex;gap:6px;margin-bottom:10px;">
+          <input id="quick-search-input" type="text" class="search-input" placeholder="Ex: 5103, 5106, Igara, Av. Guilherme Schell..." autocomplete="off" style="flex:1;" />
+          <button id="btn-quick-search-addr" class="btn-small" style="background:#2563eb;color:#fff;white-space:nowrap;padding:0 10px;">📍 Rua</button>
+        </div>
+        <div id="quick-search-status" style="font-size:0.72rem;color:var(--text-muted);margin-bottom:8px;"></div>
+        <div id="quick-search-results" class="quick-search-results"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- SIU Schedule Modal (Quadro de Horários Oficial) -->
+  <div id="schedule-modal" class="modal-backdrop" style="display:none;">
+    <div class="modal-card" style="max-width:440px;">
+      <div class="modal-header">
+        <div style="display:flex;align-items:center;gap:8px;">
+          <span style="font-size:1.25rem;">🕒</span>
+          <div>
+            <div id="schedule-modal-title" style="font-size:0.98rem;font-weight:800;color:#fff;">Quadro de Horários</div>
+            <div id="schedule-modal-sub" style="font-size:0.7rem;color:var(--accent-light);">Tabela oficial SIU</div>
+          </div>
+        </div>
+        <button id="btn-close-schedule" class="btn-modal-close">✕</button>
+      </div>
+      <div class="modal-body" style="padding:12px;">
+        <div id="schedule-day-tabs" class="schedule-pills-row"></div>
+        <div id="schedule-origin-tabs" class="schedule-pills-row" style="margin-top:6px;"></div>
+        <div id="schedule-next-banner" style="display:none;background:rgba(16,185,129,0.14);border:1px solid rgba(16,185,129,0.45);border-radius:10px;padding:8px 10px;margin:10px 0;font-size:0.78rem;color:#34d399;font-weight:700;"></div>
+        <div id="schedule-grid" class="schedule-grid"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Commute Preset Config Modal (Casa / Trabalho Multi-Linha) -->
+  <div id="commute-config-modal" class="modal-backdrop" style="display:none;">
+    <div class="modal-card" style="max-width:410px;">
+      <div class="modal-header">
+        <div style="display:flex;align-items:center;gap:8px;">
+          <span id="commute-cfg-icon" style="font-size:1.25rem;">🏠</span>
+          <div>
+            <div id="commute-cfg-title" style="font-size:0.98rem;font-weight:800;color:#fff;">Configurar Trajeto</div>
+            <div style="font-size:0.7rem;color:var(--accent-light);">Parada de embarque + várias linhas juntas</div>
+          </div>
+        </div>
+        <button id="btn-close-commute-cfg" class="btn-modal-close">✕</button>
+      </div>
+      <div class="modal-body" style="padding:12px;display:flex;flex-direction:column;gap:10px;">
+        <div>
+          <label style="font-size:0.72rem;font-weight:700;color:var(--text-muted);display:block;margin-bottom:4px;">🚏 Parada de Embarque:</label>
+          <select id="commute-cfg-stop" style="width:100%;background:#0f172a;color:#fff;border:1px solid var(--border);border-radius:8px;padding:8px;font-size:0.8rem;"></select>
+          <small style="display:block;font-size:0.68rem;color:var(--text-muted);margin-top:4px;">Dica: salve suas paradas favoritas ou toque numa parada no mapa antes de configurar.</small>
+        </div>
+        <div>
+          <label style="font-size:0.72rem;font-weight:700;color:var(--text-muted);display:block;margin-bottom:4px;">🚌 Linhas monitoradas (separadas por vírgula):</label>
+          <input id="commute-cfg-lines" type="text" placeholder="Ex: 5103, 5106" style="width:100%;background:#0f172a;color:#fff;border:1px solid var(--border);border-radius:8px;padding:8px;font-size:0.84rem;" />
+          <small style="display:block;font-size:0.68rem;color:var(--text-muted);margin-top:4px;">Se deixar vazio, mostra todas as linhas que passam na parada escolhida.</small>
+        </div>
+        <div style="display:flex;gap:8px;margin-top:4px;">
+          <button id="btn-save-commute-cfg" class="btn-small" style="flex:1;background:#10b981;color:#fff;font-weight:800;padding:9px;">✓ Salvar Trajeto</button>
+          <button id="btn-clear-commute-cfg" class="btn-small" style="background:rgba(239,68,68,0.18);border-color:#ef4444;color:#fca5a5;padding:9px 12px;">Limpar</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Toast -->
   <div class="toast-notice" id="toast-notice"></div>
 
-  <script src="changelog.js?v=2.7.0"></script>
-  <script src="app.js?v=2.7.0"></script>
+  <script src="changelog.js?v=2.7.1"></script>
+  <script src="app.js?v=2.7.1"></script>
 </body>
 </html>

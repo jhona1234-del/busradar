@@ -1,5 +1,16 @@
 window.BUSRADAR_CHANGELOG = [
   {
+    "version": "2.7.1",
+    "date": "Dez/2026",
+    "notes": [
+      "Lupa no topo para busca rápida de linhas (por número ou nome) e endereços no mapa, com traçado ou horários em 1 toque.",
+      "Quadro de Horários oficial da SIU (Dia Útil, Sábado e Domingo por sentido), destacando automaticamente as próximas saídas.",
+      "Alarmes de embarque (na parada) e desembarque (por GPS na timeline do ônibus) com notificação nativa Android, som e vibração.",
+      "Modo Casa / Trabalho multi-linha na aba Salvos: configure sua parada e várias linhas juntas (ex: 5103, 5106) para ver na hora qual chega primeiro.",
+      "Selo de sinal GPS ao vivo (ou idade do sinal/tabela) nos ônibus e previsões, além de Modo Noturno opcional para o mapa em Sobre."
+    ]
+  },
+  {
     "version": "2.7.0",
     "date": "Dez/2026",
     "notes": [

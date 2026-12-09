@@ -7,8 +7,8 @@ import subprocess
 import sys
 import zipfile
 
-VERSION_CODE = 38
-VERSION_NAME = "2.7.0"
+VERSION_CODE = 39
+VERSION_NAME = "2.7.1"
 MIN_SHELL_CODE = 38
 
 WORKSPACE = os.path.dirname(os.path.abspath(__file__))

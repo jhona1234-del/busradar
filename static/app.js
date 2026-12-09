@@ -2016,11 +2016,21 @@
             </div>
           </div>
           <div class="fav-card-actions">
-            ${l.codIti ? `<button class="btn-small ${isTracked ? "active" : ""}">${isTracked ? "✕ Remover" : "+ Traçar"}</button>` : ""}
+            <button class="btn-small btn-fav-sched" title="Ver quadro de horários">🕒</button>
+            ${l.codIti ? `<button class="btn-small btn-fav-trace ${isTracked ? "active" : ""}">${isTracked ? "✕ Remover" : "+ Traçar"}</button>` : ""}
             <button class="btn-fav-delete" title="Excluir">✕</button>
           </div>
         `;
-        const traceBtn = item.querySelector(".btn-small");
+        const schedBtn = item.querySelector(".btn-fav-sched");
+        if (schedBtn) {
+          schedBtn.onclick = (e) => {
+            e.stopPropagation();
+            if (typeof window.openLineSchedule === "function") {
+              window.openLineSchedule(l.code, l.name);
+            }
+          };
+        }
+        const traceBtn = item.querySelector(".btn-fav-trace");
         if (traceBtn && l.codIti) {
           traceBtn.onclick = (e) => {
             e.stopPropagation();
@@ -2040,6 +2050,9 @@
         };
         favLinesList.appendChild(item);
       });
+    }
+    if (typeof renderCommutePresets === "function") {
+      renderCommutePresets();
     }
   }
 
@@ -3372,6 +3385,10 @@
       const id = v.numVeicGestor || v.veiculo || v.prefixo || `${vLat}_${vLng}`;
       const existing = persistentVehicleStore.get(id);
       if (existing) {
+        const movedM = calcDistanceMeters(existing.lat, existing.long, vLat, vLng);
+        if (movedM >= 12) {
+          existing.lastMovedAt = now;
+        }
         existing.lat = vLat;
         existing.long = vLng;
         existing.vel = v.vel !== undefined ? v.vel : existing.vel;
@@ -3382,7 +3399,7 @@
         if (v.sgLin) existing.sgLin = v.sgLin;
         existing.lastSeen = now;
       } else {
-        persistentVehicleStore.set(id, { ...v, lat: vLat, long: vLng, lastSeen: now });
+        persistentVehicleStore.set(id, { ...v, lat: vLat, long: vLng, lastSeen: now, lastMovedAt: now });
       }
     }
 
@@ -3392,6 +3409,31 @@
         persistentVehicleStore.delete(id);
       }
     }
+  }
+
+  function getVehicleSignalBadgeHtml(veicOrId, forecastPrevText = "") {
+    if (String(forecastPrevText || "").toUpperCase().includes("SAÍDA")) {
+      return `<span class="gps-fresh-badge stale">🕒 Tabela</span>`;
+    }
+    const id = typeof veicOrId === "string"
+      ? veicOrId
+      : (veicOrId && (veicOrId.numVeicGestor || veicOrId.veiculo || veicOrId.prefixo));
+    const stored = id ? persistentVehicleStore.get(id) : null;
+    const ref = stored || (typeof veicOrId === "object" ? veicOrId : null);
+    if (!ref || !ref.lastSeen) {
+      return id ? `<span class="gps-fresh-badge live">● GPS ao vivo</span>` : "";
+    }
+    const now = Date.now();
+    const ageMin = Math.floor((now - ref.lastSeen) / 60000);
+    const stillMin = Math.floor((now - (ref.lastMovedAt || ref.lastSeen)) / 60000);
+    const worst = Math.max(ageMin, stillMin);
+    if (ageMin <= 1 && stillMin <= 3) {
+      return `<span class="gps-fresh-badge live">● GPS ao vivo</span>`;
+    }
+    if (worst <= 6) {
+      return `<span class="gps-fresh-badge warm">● Sinal há ${Math.max(1, worst)}m</span>`;
+    }
+    return `<span class="gps-fresh-badge stale">● Parado há ${worst}m</span>`;
   }
 
   async function fetchBusesForIti(codIti) {
@@ -3908,7 +3950,10 @@
             <div style="font-size:0.86rem;font-weight:800;color:#ffffff;">🚌 Linha ${cleanCode || lineCode}${lineName ? " • " + lineName : ""}</div>
             <div style="font-size:0.72rem;color:#93c5fd;margin-top:2px;">🧭 ${dirLabel}</div>
           </div>
-          ${resolvedIti ? `<button class="btn-small" style="background:rgba(239,68,68,0.2);border:1px solid #ef4444;color:#fca5a5;font-size:0.7rem;padding:4px 8px;" onclick="window.toggleRoute(${resolvedIti}, '${cleanCode || lineCode}', '${(lineName || "").replace(/'/g, "")}', true)">✕ Remover</button>` : ""}
+          <div style="display:flex;gap:5px;flex-shrink:0;">
+            <button class="btn-small" style="background:rgba(59,130,246,0.2);border:1px solid #3b82f6;color:#93c5fd;font-size:0.7rem;padding:4px 8px;" onclick="window.openLineSchedule('${cleanCode || lineCode}', '${(lineName || "").replace(/'/g, "")}')">🕒 Horários</button>
+            ${resolvedIti ? `<button class="btn-small" style="background:rgba(239,68,68,0.2);border:1px solid #ef4444;color:#fca5a5;font-size:0.7rem;padding:4px 8px;" onclick="window.toggleRoute(${resolvedIti}, '${cleanCode || lineCode}', '${(lineName || "").replace(/'/g, "")}', true)">✕ Remover</button>` : ""}
+          </div>
         </div>
         <div style="margin-top:7px;padding:6px 8px;border-radius:8px;background:rgba(15,23,42,0.75);font-size:0.78rem;color:#34d399;">
           ${etaText}${subInfo ? ` <span style="color:#94a3b8;font-size:0.7rem;">(${subInfo})</span>` : ""}
@@ -4009,8 +4054,9 @@
             <div style="font-weight:800;font-size:0.92rem;color:#ffffff;margin-top:2px;">
               ${cleanCode || f.sgLin || "LINHA"} - ${f.apelidoLinha || ""}
             </div>
-            <div style="font-size:0.72rem;color:var(--text-muted);margin:4px 0 8px 0;">
-              Veículo: <b style="color:var(--accent-light);">${f.numVeicGestor || "GPS Ao Vivo"}</b> • Parada <b>${stop.cod}</b>
+            <div style="font-size:0.72rem;color:var(--text-muted);margin:4px 0 8px 0;display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <span>Veículo: <b style="color:var(--accent-light);">${f.numVeicGestor || "GPS Ao Vivo"}</b> • Parada <b>${stop.cod}</b></span>
+              ${getVehicleSignalBadgeHtml(f.numVeicGestor || "", f.prev)}
             </div>
             <div style="display:flex;gap:6px;">
               <button class="btn-trace ${isTracked ? "active" : ""}" data-trace-iti="${f.codItinerario || ""}">
@@ -4143,7 +4189,7 @@
       else speedBadge = `⚡ <span style="color:#ef4444;font-weight:700;">${vVal} km/h (Lento)</span>`;
     }
     if (busCardTitle) busCardTitle.textContent = `Ônibus ${veic.numVeicGestor || veic.veic || "Prefixo"}`;
-    if (busCardDesc) busCardDesc.innerHTML = `${veic.descricao || `Linha ${codIti}`} • ${speedBadge}`;
+    if (busCardDesc) busCardDesc.innerHTML = `${veic.descricao || `Linha ${codIti}`} • ${speedBadge} ${getVehicleSignalBadgeHtml(veic)}`;
 
     updateFavLineButton();
 
@@ -4155,11 +4201,15 @@
     }
 
     const isTracked = activeRoutes.has(codIti);
+    const busCleanLine = normLineCode((veic.descricao || veic.sgLin || "").split(/[\s-]/)[0]);
     if (busTraceBtnSlot) {
       busTraceBtnSlot.innerHTML = `
-        <button class="btn-trace ${isTracked ? "active" : ""}" data-trace-iti="${codIti}" onclick="window.toggleRoute(${codIti}, '${(veic.descricao || "").replace(/'/g, "")}', 'Ônibus ${veic.numVeicGestor || ""}', true)">
-          ${isTracked ? "✕ Ocultar Traçado no Mapa" : "+ Traçar Linha Completa no Mapa"}
-        </button>
+        <div style="display:flex;gap:6px;">
+          <button class="btn-trace ${isTracked ? "active" : ""}" style="flex:1;" data-trace-iti="${codIti}" onclick="window.toggleRoute(${codIti}, '${(veic.descricao || "").replace(/'/g, "")}', 'Ônibus ${veic.numVeicGestor || ""}', true)">
+            ${isTracked ? "✕ Ocultar Traçado" : "+ Traçar Linha Completa"}
+          </button>
+          ${busCleanLine ? `<button class="btn-small" style="background:rgba(59,130,246,0.2);border-color:#3b82f6;color:#93c5fd;padding:6px 10px;white-space:nowrap;" onclick="window.openLineSchedule('${busCleanLine}', '${(veic.descricao || "").replace(/'/g, "")}')">🕒 Horários</button>` : ""}
+        </div>
       `;
     }
 
@@ -4246,16 +4296,20 @@
           }
         }
 
+        const cleanStopName = (s.desc ? s.desc.split("-")[0].trim() : `Parada ${s.cod}`).replace(/'/g, "");
+        const isAlightTarget = activeTripAlarm && activeTripAlarm.type === "alighting" && String(activeTripAlarm.stopCod) === String(s.cod);
         timelineHtml += `
-          <div class="timeline-stop-row ${isNext ? "is-next" : ""}" onclick="window.centerOnStop(${s.y}, ${s.x}, '${(s.desc || "").replace(/'/g, "")}')">
+          <div class="timeline-stop-row ${isNext ? "is-next" : ""}" onclick="window.centerOnStop(${s.y}, ${s.x}, '${cleanStopName}')">
             <div class="timeline-stop-dot"></div>
             <div class="timeline-stop-info">
-              <div class="timeline-stop-name">${s.desc ? s.desc.split("-")[0].trim() : `Parada ${s.cod}`}</div>
-              <div class="timeline-stop-meta">
+              <div class="timeline-stop-name">${cleanStopName}</div>
+              <div class="timeline-stop-meta" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
                 <span class="timeline-stop-eta-pill ${etaMins <= 3 ? "near" : ""}">
-                  ⏱️ ${etaMins} min (${distStr}) • Chegada ~${etaTimeStr}
+                  ⏱️ ${etaMins} min (${distStr}) • ~${etaTimeStr}
                 </span>
-                <span style="color:var(--text-muted)">Cód: ${s.cod}</span>
+                <button class="btn-timeline-alight ${isAlightTarget ? "active" : ""}" onclick="event.stopPropagation(); window.setAlightingAlarm('${s.cod}', '${cleanStopName}', ${s.y}, ${s.x})">
+                  ${isAlightTarget ? "🔕 Desembarque Ativo" : "🔔 Avisar Descer"}
+                </button>
               </div>
             </div>
           </div>
@@ -5758,9 +5812,835 @@
   function openAboutModal() {
     if (!aboutModal) return;
     if (chkShowTrensurbAbout) chkShowTrensurbAbout.checked = showTrensurb;
+    if (chkDarkMap) chkDarkMap.checked = isDarkMapEnabled;
     if (hasNativeUpdater) renderUpdaterState();
     aboutModal.style.display = "flex";
     refreshAdbStatus();
+  }
+
+  // --- MODO NOTURNO NO MAPA (Opcional em Sobre) ---
+  const chkDarkMap = document.getElementById("chk-dark-map");
+  let isDarkMapEnabled = false;
+  try {
+    isDarkMapEnabled = localStorage.getItem("busradar_dark_map") === "1";
+  } catch (e) {}
+  document.body.classList.toggle("dark-map", isDarkMapEnabled);
+  if (chkDarkMap) {
+    chkDarkMap.checked = isDarkMapEnabled;
+    chkDarkMap.addEventListener("change", () => {
+      isDarkMapEnabled = chkDarkMap.checked;
+      document.body.classList.toggle("dark-map", isDarkMapEnabled);
+      try { localStorage.setItem("busradar_dark_map", isDarkMapEnabled ? "1" : "0"); } catch (e) {}
+      showToast(isDarkMapEnabled ? "🌙 Modo noturno no mapa ativado!" : "☀️ Mapa claro restaurado.");
+    });
+  }
+
+  // --- CATÁLOGO DE LINHAS SIU, BUSCA RÁPIDA (LUPA) E QUADRO DE HORÁRIOS ---
+  let siuLinesCatalog = null;
+  let siuLinesLoadingPromise = null;
+
+  function parseSiuLinesResponse(data) {
+    const out = [];
+    const arr = Array.isArray(data && data.linhas) ? data.linhas : [];
+    for (const item of arr) {
+      if (item && typeof item === "object") {
+        out.push(item);
+      } else if (typeof item === "string") {
+        const blocks = item.match(/\{[^}]+\}/g) || [];
+        for (const blk of blocks) {
+          try {
+            const fixed = blk
+              .replace(/'([^']*)'\s*:/g, '"$1":')
+              .replace(/:\s*'([^']*)'/g, ':"$1"');
+            const obj = JSON.parse(fixed);
+            if (obj && (obj.cod || obj.sgl)) out.push(obj);
+          } catch (e) {}
+        }
+      }
+    }
+    return out;
+  }
+
+  async function loadSiuLinesCatalog() {
+    if (siuLinesCatalog && siuLinesCatalog.length > 0) return siuLinesCatalog;
+    try {
+      const cachedRaw = localStorage.getItem("busradar_siu_lines_v1");
+      if (cachedRaw) {
+        const cached = JSON.parse(cachedRaw);
+        if (cached && Array.isArray(cached.items) && cached.items.length > 0 && Date.now() - (cached.ts || 0) < 24 * 3600 * 1000) {
+          siuLinesCatalog = cached.items;
+          return siuLinesCatalog;
+        }
+      }
+    } catch (e) {}
+
+    if (siuLinesLoadingPromise) return siuLinesLoadingPromise;
+    siuLinesLoadingPromise = (async () => {
+      try {
+        const data = await smartFetch(`${SIU_BASE}/buscarLinhas/0/retornoJSON`, true);
+        const parsed = parseSiuLinesResponse(data);
+        if (parsed.length > 0) {
+          siuLinesCatalog = parsed;
+          try {
+            localStorage.setItem("busradar_siu_lines_v1", JSON.stringify({ ts: Date.now(), items: parsed }));
+          } catch (e) {}
+        }
+      } catch (e) {
+        logMsg("Erro ao carregar catálogo SIU: " + e.message);
+      } finally {
+        siuLinesLoadingPromise = null;
+      }
+      return siuLinesCatalog || [];
+    })();
+    return siuLinesLoadingPromise;
+  }
+
+  async function resolveSiuLineCod(codeOrCod) {
+    const clean = normLineCode(codeOrCod);
+    if (!clean) return null;
+    const cat = await loadSiuLinesCatalog();
+    const hit = cat.find((l) => normLineCode(l.cod) === clean || normLineCode(l.sgl) === clean);
+    return hit ? hit.cod : clean;
+  }
+
+  const scheduleModal = document.getElementById("schedule-modal");
+  const btnCloseSchedule = document.getElementById("btn-close-schedule");
+  const scheduleModalTitle = document.getElementById("schedule-modal-title");
+  const scheduleModalSub = document.getElementById("schedule-modal-sub");
+  const scheduleDayTabs = document.getElementById("schedule-day-tabs");
+  const scheduleOriginTabs = document.getElementById("schedule-origin-tabs");
+  const scheduleNextBanner = document.getElementById("schedule-next-banner");
+  const scheduleGrid = document.getElementById("schedule-grid");
+
+  let scheduleState = { qros: [], selectedDay: "", selectedOrigin: "TODAS" };
+
+  if (btnCloseSchedule && scheduleModal) {
+    btnCloseSchedule.addEventListener("click", () => {
+      scheduleModal.style.display = "none";
+    });
+  }
+
+  function timeStrToMinutes(hhmm) {
+    const m = String(hhmm || "").match(/^(\d{1,2}):(\d{2})/);
+    if (!m) return -1;
+    return parseInt(m[1], 10) * 60 + parseInt(m[2], 10);
+  }
+
+  function pickDefaultTipoDia(days) {
+    const dow = new Date().getDay();
+    const want = dow === 0 ? "domingo" : (dow === 6 ? "sábado" : "útil");
+    const found = days.find((d) => d.toLowerCase().includes(want) || (want === "sábado" && d.toLowerCase().includes("sabado")) || (want === "útil" && d.toLowerCase().includes("util")));
+    return found || days[0] || "";
+  }
+
+  function renderScheduleModalView() {
+    if (!scheduleGrid) return;
+    const allDays = [...new Set(scheduleState.qros.map((q) => q.tipoDia || "Dia Útil"))];
+    if (!allDays.includes(scheduleState.selectedDay)) {
+      scheduleState.selectedDay = pickDefaultTipoDia(allDays);
+    }
+
+    if (scheduleDayTabs) {
+      scheduleDayTabs.innerHTML = allDays.map((d) => `
+        <button class="schedule-pill ${d === scheduleState.selectedDay ? "active" : ""}" data-sday="${d}">${d}</button>
+      `).join("");
+      scheduleDayTabs.querySelectorAll("[data-sday]").forEach((btn) => {
+        btn.onclick = () => {
+          scheduleState.selectedDay = btn.dataset.sday;
+          scheduleState.selectedOrigin = "TODAS";
+          renderScheduleModalView();
+        };
+      });
+    }
+
+    const dayRows = scheduleState.qros.filter((q) => (q.tipoDia || "Dia Útil") === scheduleState.selectedDay);
+    const origins = ["TODAS", ...new Set(dayRows.map((q) => q.origem || "Terminal"))];
+    if (!origins.includes(scheduleState.selectedOrigin)) {
+      scheduleState.selectedOrigin = "TODAS";
+    }
+
+    if (scheduleOriginTabs) {
+      scheduleOriginTabs.innerHTML = origins.map((o) => `
+        <button class="schedule-pill ${o === scheduleState.selectedOrigin ? "active" : ""}" data-sorig="${o}">${o === "TODAS" ? "Todos os sentidos" : o}</button>
+      `).join("");
+      scheduleOriginTabs.querySelectorAll("[data-sorig]").forEach((btn) => {
+        btn.onclick = () => {
+          scheduleState.selectedOrigin = btn.dataset.sorig;
+          renderScheduleModalView();
+        };
+      });
+    }
+
+    const filtered = dayRows
+      .filter((q) => scheduleState.selectedOrigin === "TODAS" || (q.origem || "Terminal") === scheduleState.selectedOrigin)
+      .sort((a, b) => timeStrToMinutes(a.horario) - timeStrToMinutes(b.horario));
+
+    const now = new Date();
+    const nowMins = now.getHours() * 60 + now.getMinutes();
+    let firstUpcomingIdx = filtered.findIndex((q) => timeStrToMinutes(q.horario) >= nowMins);
+
+    if (scheduleNextBanner) {
+      if (firstUpcomingIdx >= 0) {
+        const nxt = filtered[firstUpcomingIdx];
+        const diff = timeStrToMinutes(nxt.horario) - nowMins;
+        const diffLabel = diff === 0 ? "agora" : (diff < 60 ? `em ${diff} min` : `em ${Math.floor(diff / 60)}h${String(diff % 60).padStart(2, "0")}`);
+        scheduleNextBanner.style.display = "block";
+        scheduleNextBanner.textContent = `⏭️ Próxima saída: ${nxt.horario} (${diffLabel}) • ${nxt.origem || ""}`;
+      } else if (filtered.length > 0) {
+        scheduleNextBanner.style.display = "block";
+        scheduleNextBanner.textContent = `🌙 Última saída do dia encerrada. Primeira saída: ${filtered[0].horario} (${filtered[0].origem || ""})`;
+      } else {
+        scheduleNextBanner.style.display = "none";
+      }
+    }
+
+    if (filtered.length === 0) {
+      scheduleGrid.innerHTML = `<div style="grid-column:1/-1;text-align:center;color:var(--text-muted);padding:16px;font-size:0.78rem;">Nenhum horário encontrado para este filtro.</div>`;
+      return;
+    }
+
+    scheduleGrid.innerHTML = filtered.map((q, idx) => {
+      const m = timeStrToMinutes(q.horario);
+      const isPast = m >= 0 && m < nowMins;
+      const isNext = firstUpcomingIdx >= 0 && (idx === firstUpcomingIdx || idx === firstUpcomingIdx + 1);
+      const origShort = scheduleState.selectedOrigin === "TODAS" && q.origem ? `<div style="font-size:0.58rem;color:#94a3b8;font-weight:600;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${q.origem}</div>` : "";
+      return `<div class="schedule-time-chip ${isPast ? "past" : ""} ${isNext ? "next" : ""}" ${idx === firstUpcomingIdx ? 'id="schedule-first-next"' : ""}>${q.horario}${origShort}</div>`;
+    }).join("");
+
+    setTimeout(() => {
+      const el = document.getElementById("schedule-first-next");
+      if (el && el.scrollIntoView) el.scrollIntoView({ behavior: "smooth", block: "center" });
+    }, 60);
+  }
+
+  async function openLineScheduleModal(lineCode, lineName = "") {
+    if (!scheduleModal) return;
+    const clean = normLineCode(lineCode);
+    if (scheduleModalTitle) scheduleModalTitle.textContent = `Horários • Linha ${clean || lineCode}`;
+    if (scheduleModalSub) scheduleModalSub.textContent = lineName || "Consultando tabela oficial SIU...";
+    if (scheduleDayTabs) scheduleDayTabs.innerHTML = "";
+    if (scheduleOriginTabs) scheduleOriginTabs.innerHTML = "";
+    if (scheduleNextBanner) scheduleNextBanner.style.display = "none";
+    if (scheduleGrid) scheduleGrid.innerHTML = `<div style="grid-column:1/-1;text-align:center;color:var(--accent-light);padding:20px;font-size:0.8rem;">🔄 Carregando quadro de horários...</div>`;
+    scheduleModal.style.display = "flex";
+
+    try {
+      const cod = await resolveSiuLineCod(lineCode);
+      const data = await smartFetch(`${SIU_BASE}/retornaQroLinha/${cod}/0/retornoJSON`, true);
+      const qros = Array.isArray(data && data.qros) ? data.qros : [];
+      if (qros.length === 0) {
+        if (scheduleGrid) scheduleGrid.innerHTML = `<div style="grid-column:1/-1;text-align:center;color:var(--text-muted);padding:18px;font-size:0.78rem;">Quadro de horários não disponível para a linha ${clean || lineCode} na API SIU.</div>`;
+        return;
+      }
+      scheduleState = { qros, selectedDay: "", selectedOrigin: "TODAS" };
+      if (scheduleModalSub) scheduleModalSub.textContent = `${lineName || "Linha " + clean} • ${qros.length} horários oficiais`;
+      renderScheduleModalView();
+    } catch (e) {
+      if (scheduleGrid) scheduleGrid.innerHTML = `<div style="grid-column:1/-1;text-align:center;color:#f87171;padding:18px;font-size:0.78rem;">Erro ao consultar horários: ${e.message}</div>`;
+    }
+  }
+  window.openLineSchedule = openLineScheduleModal;
+
+  async function fetchNextScheduledDeparture(lineCode) {
+    try {
+      const cod = await resolveSiuLineCod(lineCode);
+      if (!cod) return null;
+      const data = await smartFetch(`${SIU_BASE}/retornaQroLinha/${cod}/0/retornoJSON`, true);
+      const qros = Array.isArray(data && data.qros) ? data.qros : [];
+      if (qros.length === 0) return null;
+      const allDays = [...new Set(qros.map((q) => q.tipoDia || "Dia Útil"))];
+      const todayType = pickDefaultTipoDia(allDays);
+      const todayRows = qros
+        .filter((q) => (q.tipoDia || "Dia Útil") === todayType)
+        .sort((a, b) => timeStrToMinutes(a.horario) - timeStrToMinutes(b.horario));
+      const now = new Date();
+      const nowMins = now.getHours() * 60 + now.getMinutes();
+      return todayRows.find((q) => timeStrToMinutes(q.horario) >= nowMins) || todayRows[0] || null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  // --- LUPA DE BUSCA RÁPIDA NO TOPO ---
+  const btnQuickSearch = document.getElementById("btn-quick-search");
+  const quickSearchModal = document.getElementById("quick-search-modal");
+  const btnCloseQuickSearch = document.getElementById("btn-close-quick-search");
+  const quickSearchInput = document.getElementById("quick-search-input");
+  const btnQuickSearchAddr = document.getElementById("btn-quick-search-addr");
+  const quickSearchStatus = document.getElementById("quick-search-status");
+  const quickSearchResults = document.getElementById("quick-search-results");
+
+  async function traceLineFromSearch(lineObj) {
+    if (quickSearchModal) quickSearchModal.style.display = "none";
+    const clean = normLineCode(lineObj.sgl || lineObj.cod);
+    showToast(`🔄 Buscando traçado da linha ${clean}...`);
+    const iti = await resolveItineraryForStopLine(clean, lineObj.cod, null, null);
+    if (iti) {
+      await window.toggleRoute(iti, clean, lineObj.nom || "", false);
+      switchTab("tab-bus");
+    } else {
+      showToast(`Linha ${clean} sem traçado GPS ativo agora. Abrindo horários...`);
+      openLineScheduleModal(lineObj.cod || clean, lineObj.nom || "");
+    }
+  }
+
+  async function renderQuickSearchLines(query) {
+    if (!quickSearchResults) return;
+    const q = String(query || "").trim().toUpperCase();
+    const cat = await loadSiuLinesCatalog();
+    if (!q) {
+      const favs = getFavorites().lines || [];
+      if (quickSearchStatus) quickSearchStatus.textContent = `${cat.length} linhas carregadas. Digite o número (ex: 5103) ou nome da linha.`;
+      if (favs.length > 0) {
+        quickSearchResults.innerHTML = favs.map((l) => `
+          <div class="quick-search-item">
+            <div style="min-width:0;flex:1;">
+              <div style="font-size:0.84rem;font-weight:800;color:#fff;">⭐ ${l.code} - ${l.name || ""}</div>
+              <div style="font-size:0.68rem;color:var(--text-muted);">Linha salva</div>
+            </div>
+            <div style="display:flex;gap:5px;">
+              <button class="btn-small" style="background:rgba(59,130,246,0.2);color:#93c5fd;" onclick="window.openLineSchedule('${l.code}', '${(l.name || "").replace(/'/g, "")}')">🕒</button>
+              ${l.codIti ? `<button class="btn-small" style="background:#10b981;color:#fff;" onclick="document.getElementById('quick-search-modal').style.display='none'; window.toggleRoute(${l.codIti}, '${l.code}', '${(l.name || "").replace(/'/g, "")}')">🛣️ Traçar</button>` : ""}
+            </div>
+          </div>
+        `).join("");
+      } else {
+        quickSearchResults.innerHTML = "";
+      }
+      return;
+    }
+
+    const qNorm = normLineCode(q);
+    const scored = [];
+    for (const l of cat) {
+      const cod = normLineCode(l.cod);
+      const sgl = normLineCode(l.sgl);
+      const nom = String(l.nom || "").toUpperCase();
+      let score = 0;
+      if (cod === qNorm || sgl === qNorm) score = 100;
+      else if (cod.startsWith(qNorm) || sgl.startsWith(qNorm)) score = 70;
+      else if (cod.includes(qNorm) || sgl.includes(qNorm)) score = 45;
+      else if (nom.includes(q)) score = 30;
+      if (score > 0) {
+        if (String(l.codcid) === "12") score += 15; // Prioridade Canoas
+        scored.push({ l, score });
+      }
+    }
+    scored.sort((a, b) => b.score - a.score);
+    const top = scored.slice(0, 18);
+
+    if (quickSearchStatus) {
+      quickSearchStatus.textContent = top.length > 0
+        ? `${scored.length} linha(s) encontrada(s) • toque em Traçar ou Horários`
+        : `Nenhuma linha com "${query}". Toque em "📍 Rua" para buscar endereço no mapa.`;
+    }
+
+    quickSearchResults.innerHTML = "";
+    top.forEach(({ l }) => {
+      const clean = normLineCode(l.sgl || l.cod);
+      const row = document.createElement("div");
+      row.className = "quick-search-item";
+      row.innerHTML = `
+        <div style="min-width:0;flex:1;">
+          <div style="font-size:0.84rem;font-weight:800;color:#fff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">🚌 ${clean}</div>
+          <div style="font-size:0.7rem;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${l.nom || ""}</div>
+        </div>
+        <div style="display:flex;gap:5px;flex-shrink:0;">
+          <button class="btn-small qs-btn-sched" style="background:rgba(59,130,246,0.2);border-color:#3b82f6;color:#93c5fd;">🕒 Horários</button>
+          <button class="btn-small qs-btn-trace" style="background:#10b981;color:#fff;font-weight:700;">🛣️ Traçar</button>
+        </div>
+      `;
+      row.querySelector(".qs-btn-sched").onclick = () => {
+        openLineScheduleModal(l.cod || clean, l.nom || "");
+      };
+      row.querySelector(".qs-btn-trace").onclick = () => {
+        traceLineFromSearch(l);
+      };
+      quickSearchResults.appendChild(row);
+    });
+  }
+
+  async function searchAddressQuick(query) {
+    const q = String(query || "").trim();
+    if (q.length < 3 || !quickSearchResults) {
+      showToast("Digite pelo menos 3 letras para buscar rua ou bairro.");
+      return;
+    }
+    if (quickSearchStatus) quickSearchStatus.textContent = `🔄 Buscando endereço "${q}"...`;
+    try {
+      const url = `https://nominatim.openstreetmap.org/search?format=json&limit=6&countrycodes=br&q=${encodeURIComponent(q + ", Canoas, RS")}`;
+      const res = await fetch(url);
+      let items = await res.json();
+      if (!items || items.length === 0) {
+        const res2 = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=6&countrycodes=br&q=${encodeURIComponent(q + ", RS")}`);
+        items = await res2.json();
+      }
+      if (!items || items.length === 0) {
+        if (quickSearchStatus) quickSearchStatus.textContent = `Nenhum endereço encontrado para "${q}".`;
+        return;
+      }
+      if (quickSearchStatus) quickSearchStatus.textContent = `📍 ${items.length} local(is) encontrado(s) — toque para ir no mapa:`;
+      quickSearchResults.innerHTML = "";
+      items.forEach((it) => {
+        const lat = parseFloat(it.lat);
+        const lng = parseFloat(it.lon);
+        const row = document.createElement("div");
+        row.className = "quick-search-item";
+        row.style.cursor = "pointer";
+        row.innerHTML = `
+          <div style="min-width:0;flex:1;">
+            <div style="font-size:0.8rem;font-weight:700;color:#fff;">📍 ${it.display_name.split(",").slice(0, 2).join(",")}</div>
+            <div style="font-size:0.68rem;color:var(--text-muted);">${it.display_name.split(",").slice(2, 4).join(",")}</div>
+          </div>
+          <button class="btn-small" style="background:#2563eb;color:#fff;">Ir</button>
+        `;
+        row.onclick = () => {
+          if (quickSearchModal) quickSearchModal.style.display = "none";
+          if (map && !isNaN(lat) && !isNaN(lng)) {
+            map.setView(lat, lng, 16);
+            showToast(`📍 Centralizado em ${it.display_name.split(",")[0]}`);
+          }
+        };
+        quickSearchResults.appendChild(row);
+      });
+    } catch (e) {
+      if (quickSearchStatus) quickSearchStatus.textContent = "Erro ao consultar endereço.";
+    }
+  }
+
+  if (btnQuickSearch && quickSearchModal) {
+    btnQuickSearch.addEventListener("click", () => {
+      quickSearchModal.style.display = "flex";
+      if (quickSearchInput) {
+        quickSearchInput.value = "";
+        setTimeout(() => quickSearchInput.focus(), 60);
+      }
+      renderQuickSearchLines("");
+    });
+  }
+  if (btnCloseQuickSearch && quickSearchModal) {
+    btnCloseQuickSearch.addEventListener("click", () => {
+      quickSearchModal.style.display = "none";
+    });
+  }
+  if (quickSearchInput) {
+    let qsDebounce = null;
+    quickSearchInput.addEventListener("input", () => {
+      clearTimeout(qsDebounce);
+      qsDebounce = setTimeout(() => renderQuickSearchLines(quickSearchInput.value), 120);
+    });
+    quickSearchInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        const val = quickSearchInput.value.trim();
+        if (val && quickSearchResults && quickSearchResults.children.length === 0) {
+          searchAddressQuick(val);
+        }
+      }
+    });
+  }
+  if (btnQuickSearchAddr) {
+    btnQuickSearchAddr.addEventListener("click", () => {
+      if (quickSearchInput) searchAddressQuick(quickSearchInput.value);
+    });
+  }
+
+  // --- ALARMES DE EMBARQUE E DESEMBARQUE COM NOTIFICAÇÃO NATIVA ---
+  const activeAlarmBanner = document.getElementById("active-alarm-banner");
+  const btnAlarmStop = document.getElementById("btn-alarm-stop");
+  let activeTripAlarm = null;
+
+  function ensureNativeNotifPerm() {
+    if (window.AndroidBridge && typeof window.AndroidBridge.hasNotificationPermission === "function" && !window.AndroidBridge.hasNotificationPermission()) {
+      window.AndroidBridge.requestNotificationPermission();
+    }
+  }
+
+  function renderActiveAlarmBanner() {
+    if (!activeAlarmBanner) return;
+    if (!activeTripAlarm) {
+      activeAlarmBanner.style.display = "none";
+      return;
+    }
+    activeAlarmBanner.style.display = "flex";
+    const statusLabel = activeTripAlarm.statusText || "Monitorando...";
+    const icon = activeTripAlarm.type === "alighting" ? "🛑" : "🔔";
+    activeAlarmBanner.innerHTML = `
+      <span style="min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${icon} ${activeTripAlarm.label} • ${statusLabel}</span>
+      <button id="btn-cancel-trip-alarm">✕ Parar</button>
+    `;
+    const cancelBtn = document.getElementById("btn-cancel-trip-alarm");
+    if (cancelBtn) {
+      cancelBtn.onclick = () => {
+        activeTripAlarm = null;
+        renderActiveAlarmBanner();
+        showToast("Alarme cancelado.");
+      };
+    }
+  }
+
+  function startBoardingAlarm(stopCod, stopDesc, linesList = [], thresholdMins = 5) {
+    ensureNativeNotifPerm();
+    const normLines = (linesList || []).map((l) => normLineCode(l)).filter(Boolean);
+    const lineTag = normLines.length > 0 ? `(${normLines.join(", ")})` : "(qualquer linha)";
+    activeTripAlarm = {
+      type: "boarding",
+      stopCod: String(stopCod),
+      label: `Embarque ${String(stopDesc || "Parada " + stopCod).split("-")[0].trim()} ${lineTag}`,
+      lines: normLines,
+      thresholdMins,
+      statusText: `avisa a ≤${thresholdMins} min`,
+      triggered: false
+    };
+    renderActiveAlarmBanner();
+    playProximityChime();
+    showToast(`🔔 Alarme de embarque ligado! Aviso com notificação a ≤${thresholdMins} min.`);
+    checkActiveTripAlarm();
+  }
+
+  window.setAlightingAlarm = function (stopCod, stopDesc, lat, lng) {
+    if (activeTripAlarm && activeTripAlarm.type === "alighting" && String(activeTripAlarm.stopCod) === String(stopCod)) {
+      activeTripAlarm = null;
+      renderActiveAlarmBanner();
+      showToast("Alarme de desembarque desativado.");
+      return;
+    }
+    ensureNativeNotifPerm();
+    activeTripAlarm = {
+      type: "alighting",
+      stopCod: String(stopCod),
+      lat: parseFloat(lat),
+      lng: parseFloat(lng),
+      label: `Descer em ${stopDesc || "Parada " + stopCod}`,
+      statusText: "acompanhando seu GPS",
+      triggered: false
+    };
+    renderActiveAlarmBanner();
+    playProximityChime();
+    showToast(`🛑 Alarme de desembarque ativado para ${stopDesc || "Parada " + stopCod}!`);
+    checkActiveTripAlarm();
+  };
+
+  if (btnAlarmStop) {
+    btnAlarmStop.addEventListener("click", () => {
+      if (!currentSelectedStop) return;
+      if (activeTripAlarm && activeTripAlarm.type === "boarding" && String(activeTripAlarm.stopCod) === String(currentSelectedStop.cod)) {
+        activeTripAlarm = null;
+        renderActiveAlarmBanner();
+        showToast("Alarme de embarque desativado.");
+        return;
+      }
+      const lines = selectedLineAtStopCode ? [selectedLineAtStopCode] : [];
+      startBoardingAlarm(currentSelectedStop.cod, currentSelectedStop.desc, lines, 5);
+    });
+  }
+
+  async function checkActiveTripAlarm() {
+    if (!activeTripAlarm || activeTripAlarm.triggered) return;
+    if (activeTripAlarm.type === "boarding") {
+      try {
+        const fcUrl = `${SIU_BASE}/V3/buscarPrevisoes/${activeTripAlarm.stopCod}/false/0/POA/retornoJSON`;
+        const data = await smartFetch(fcUrl, true);
+        let prevs = data.previsoes || [];
+        if (activeTripAlarm.lines && activeTripAlarm.lines.length > 0) {
+          prevs = prevs.filter((p) => activeTripAlarm.lines.includes(normLineCode(p.sgLin)));
+        }
+        prevs.sort((a, b) => parseForecastMinutes(a.prev) - parseForecastMinutes(b.prev));
+        if (prevs.length > 0) {
+          const first = prevs[0];
+          const mins = parseForecastMinutes(first.prev);
+          const line = normLineCode(first.sgLin);
+          activeTripAlarm.statusText = `Próx: ${line} (${first.prev})`;
+          renderActiveAlarmBanner();
+          if (mins <= activeTripAlarm.thresholdMins) {
+            activeTripAlarm.triggered = true;
+            playProximityChime();
+            const msg = `Linha ${line} chegando na parada (${first.prev})!`;
+            showToast(`🔔 EMBARQUE: ${msg}`);
+            if (window.AndroidBridge && typeof window.AndroidBridge.showNotification === "function") {
+              window.AndroidBridge.showNotification(4102, "🚌 Seu ônibus está chegando!", msg);
+            }
+            activeTripAlarm = null;
+            renderActiveAlarmBanner();
+          }
+        } else {
+          activeTripAlarm.statusText = "aguardando ônibus no GPS...";
+          renderActiveAlarmBanner();
+        }
+      } catch (e) {}
+    } else if (activeTripAlarm.type === "alighting" && userCoords && !isNaN(activeTripAlarm.lat) && !isNaN(activeTripAlarm.lng)) {
+      const dist = Math.round(calcDistanceMeters(userCoords.lat, userCoords.lng, activeTripAlarm.lat, activeTripAlarm.lng));
+      activeTripAlarm.statusText = dist >= 1000 ? `faltam ${(dist / 1000).toFixed(1)} km` : `faltam ${dist}m`;
+      renderActiveAlarmBanner();
+      if (dist <= 280) {
+        activeTripAlarm.triggered = true;
+        playProximityChime();
+        const msg = `Você está a ${dist}m da parada (${activeTripAlarm.label.replace("Descer em ", "")})!`;
+        showToast(`🛑 DESEMBARQUE: ${msg}`);
+        if (window.AndroidBridge && typeof window.AndroidBridge.showNotification === "function") {
+          window.AndroidBridge.showNotification(4103, "🛑 Prepare-se para descer!", msg);
+        }
+        activeTripAlarm = null;
+        renderActiveAlarmBanner();
+      }
+    }
+  }
+
+  // --- MODO CASA / TRABALHO MULTI-LINHA (1 TOQUE) ---
+  const commuteConfigModal = document.getElementById("commute-config-modal");
+  const btnCloseCommuteCfg = document.getElementById("btn-close-commute-cfg");
+  const commuteCfgIcon = document.getElementById("commute-cfg-icon");
+  const commuteCfgTitle = document.getElementById("commute-cfg-title");
+  const commuteCfgStop = document.getElementById("commute-cfg-stop");
+  const commuteCfgLines = document.getElementById("commute-cfg-lines");
+  const btnSaveCommuteCfg = document.getElementById("btn-save-commute-cfg");
+  const btnClearCommuteCfg = document.getElementById("btn-clear-commute-cfg");
+
+  let editingCommuteKey = "home";
+
+  function getCommutePresets() {
+    try {
+      const raw = localStorage.getItem("busradar_commute_presets");
+      return raw ? JSON.parse(raw) : { home: null, work: null };
+    } catch (e) {
+      return { home: null, work: null };
+    }
+  }
+
+  function saveCommutePresets(data) {
+    try {
+      localStorage.setItem("busradar_commute_presets", JSON.stringify(data));
+    } catch (e) {}
+  }
+
+  function openCommuteConfig(key) {
+    editingCommuteKey = key;
+    const presets = getCommutePresets();
+    const cur = presets[key] || null;
+    if (commuteCfgIcon) commuteCfgIcon.textContent = key === "home" ? "🏠" : "💼";
+    if (commuteCfgTitle) commuteCfgTitle.textContent = key === "home" ? "Configurar: Ir para Casa" : "Configurar: Ir para Trabalho";
+
+    // Coleta paradas candidatas: salvas + selecionada + paradas próximas no mapa
+    const stopOptions = new Map();
+    if (cur && cur.stopCod) {
+      stopOptions.set(String(cur.stopCod), { cod: String(cur.stopCod), desc: cur.stopDesc || `Parada ${cur.stopCod}`, lat: cur.stopLat, lng: cur.stopLng });
+    }
+    (getFavorites().stops || []).forEach((s) => {
+      stopOptions.set(String(s.cod), { cod: String(s.cod), desc: s.desc || `Parada ${s.cod}`, lat: s.y || s.lat, lng: s.x || s.lng });
+    });
+    if (currentSelectedStop && currentSelectedStop.cod) {
+      stopOptions.set(String(currentSelectedStop.cod), { cod: String(currentSelectedStop.cod), desc: currentSelectedStop.desc || `Parada ${currentSelectedStop.cod}`, lat: currentSelectedStop.y || currentSelectedStop.lat, lng: currentSelectedStop.x || currentSelectedStop.lng });
+    }
+    (map && map.centerStops ? map.centerStops : []).slice(0, 8).forEach((s) => {
+      if (!stopOptions.has(String(s.cod))) {
+        stopOptions.set(String(s.cod), { cod: String(s.cod), desc: s.desc || s.descricao || `Parada ${s.cod}`, lat: s.y || s.lat, lng: s.x || s.lng });
+      }
+    });
+
+    if (commuteCfgStop) {
+      if (stopOptions.size === 0) {
+        commuteCfgStop.innerHTML = `<option value="">Salve ou toque em uma parada no mapa primeiro</option>`;
+      } else {
+        commuteCfgStop.innerHTML = [...stopOptions.values()].map((s) => {
+          const sel = cur && String(cur.stopCod) === s.cod ? "selected" : "";
+          const label = `${s.desc.split("-")[0].trim()} (Cód: ${s.cod})`;
+          return `<option value="${s.cod}" data-desc="${s.desc.replace(/"/g, "")}" data-lat="${s.lat || ""}" data-lng="${s.lng || ""}" ${sel}>${label}</option>`;
+        }).join("");
+      }
+    }
+    if (commuteCfgLines) {
+      commuteCfgLines.value = cur && Array.isArray(cur.lines) ? cur.lines.join(", ") : "";
+    }
+    if (commuteConfigModal) commuteConfigModal.style.display = "flex";
+  }
+
+  async function refreshCommutePresetLive(key, traceOnMap = false) {
+    const preset = getCommutePresets()[key];
+    const box = document.getElementById(`commute-live-${key}`);
+    if (!preset || !preset.stopCod || !box) return;
+
+    box.innerHTML = `<div style="font-size:0.7rem;color:var(--accent-light);">🔄 Consultando chegada das linhas...</div>`;
+    try {
+      const fcUrl = `${SIU_BASE}/V3/buscarPrevisoes/${preset.stopCod}/false/0/POA/retornoJSON`;
+      const data = await smartFetch(fcUrl, true);
+      let prevs = data.previsoes || [];
+      const wanted = (preset.lines || []).map((l) => normLineCode(l)).filter(Boolean);
+      if (wanted.length > 0) {
+        prevs = prevs.filter((p) => wanted.includes(normLineCode(p.sgLin)));
+      }
+      prevs.sort((a, b) => parseForecastMinutes(a.prev) - parseForecastMinutes(b.prev));
+
+      if (traceOnMap) {
+        if (preset.stopLat && preset.stopLng && map) {
+          map.setView(parseFloat(preset.stopLat), parseFloat(preset.stopLng), 16);
+        }
+        const toTrace = prevs.length > 0
+          ? [...new Set(prevs.map((p) => p.codItinerario).filter(Boolean))].slice(0, 3)
+          : [];
+        for (const iti of toTrace) {
+          const match = prevs.find((p) => p.codItinerario === iti);
+          if (!activeRoutes.has(parseInt(iti, 10))) {
+            await executeToggleRoute(iti, normLineCode(match && match.sgLin), (match && match.apelidoLinha) || "", "commute", false);
+          }
+        }
+        if (toTrace.length === 0 && wanted.length > 0) {
+          for (const code of wanted.slice(0, 3)) {
+            const iti = await resolveItineraryForStopLine(code, null, null, preset.stopCod);
+            if (iti && !activeRoutes.has(parseInt(iti, 10))) {
+              await executeToggleRoute(iti, code, "", "commute", false);
+            }
+          }
+        }
+      }
+
+      if (prevs.length === 0) {
+        let schedHint = "";
+        if (wanted.length > 0) {
+          const nextQro = await fetchNextScheduledDeparture(wanted[0]);
+          if (nextQro) {
+            schedHint = `<div style="font-size:0.7rem;color:#93c5fd;margin-top:3px;">🕒 Próxima saída tabela (${wanted[0]}): <b>${nextQro.horario}</b> (${nextQro.origem || ""})</div>`;
+          }
+        }
+        box.innerHTML = `
+          <div style="font-size:0.7rem;color:var(--text-muted);">🌙 Nenhum ônibus com GPS ativo agora.${schedHint}</div>
+          <div style="display:flex;gap:6px;margin-top:4px;">
+            <button class="btn-small commute-act-alarm" style="flex:1;background:rgba(245,158,11,0.16);border-color:rgba(245,158,11,0.45);color:#fbbf24;">🔔 Avisar quando sair</button>
+            ${wanted[0] ? `<button class="btn-small commute-act-sched" style="background:rgba(59,130,246,0.2);color:#93c5fd;">🕒 Horários</button>` : ""}
+          </div>
+        `;
+      } else {
+        const rowsHtml = prevs.slice(0, 4).map((p, idx) => {
+          const code = normLineCode(p.sgLin);
+          const mins = parseForecastMinutes(p.prev);
+          const etaClock = (mins < 9999 && !String(p.prev || "").toUpperCase().includes("SAÍDA"))
+            ? ` (~${new Date(Date.now() + mins * 60000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })})`
+            : "";
+          return `
+            <div class="commute-eta-row ${idx === 0 ? "first" : ""}">
+              <div>
+                <b style="color:#fff;">${idx === 0 ? "🥇 " : ""}${code}</b>
+                <span style="color:#cbd5e1;font-size:0.7rem;"> • ${p.prev}${etaClock}</span>
+              </div>
+              ${getVehicleSignalBadgeHtml(p.numVeicGestor || "", p.prev)}
+            </div>
+          `;
+        }).join("");
+
+        box.innerHTML = `
+          ${rowsHtml}
+          <div style="display:flex;gap:6px;margin-top:4px;">
+            <button class="btn-small commute-act-trace" style="flex:1;background:#2563eb;color:#fff;font-weight:700;">🛣️ Ver no Mapa</button>
+            <button class="btn-small commute-act-alarm" style="flex:1;background:rgba(245,158,11,0.18);border-color:#f59e0b;color:#fbbf24;font-weight:700;">🔔 Avisar Próximo</button>
+          </div>
+        `;
+      }
+
+      const traceBtn = box.querySelector(".commute-act-trace");
+      if (traceBtn) {
+        traceBtn.onclick = (e) => {
+          e.stopPropagation();
+          refreshCommutePresetLive(key, true);
+          collapsePanel();
+        };
+      }
+      const alarmBtn = box.querySelector(".commute-act-alarm");
+      if (alarmBtn) {
+        alarmBtn.onclick = (e) => {
+          e.stopPropagation();
+          startBoardingAlarm(preset.stopCod, preset.stopDesc, preset.lines || [], 5);
+        };
+      }
+      const schedBtn = box.querySelector(".commute-act-sched");
+      if (schedBtn && wanted[0]) {
+        schedBtn.onclick = (e) => {
+          e.stopPropagation();
+          openLineScheduleModal(wanted[0], "");
+        };
+      }
+    } catch (e) {
+      box.innerHTML = `<div style="font-size:0.7rem;color:#f87171;">Toque para atualizar chegadas.</div>`;
+    }
+  }
+
+  function renderCommutePresets() {
+    const presets = getCommutePresets();
+    ["home", "work"].forEach((key) => {
+      const p = presets[key];
+      const meta = document.getElementById(`commute-meta-${key}`);
+      const liveBox = document.getElementById(`commute-live-${key}`);
+      if (!meta || !liveBox) return;
+      if (!p || !p.stopCod) {
+        meta.textContent = key === "home"
+          ? "Toque em ⚙️ para definir parada e linhas (ex: 5103, 5106)"
+          : "Toque em ⚙️ para definir parada e linhas";
+        liveBox.innerHTML = "";
+      } else {
+        const lineStr = (p.lines && p.lines.length > 0) ? `Linhas: ${p.lines.join(", ")}` : "Todas as linhas";
+        meta.textContent = `🚏 ${(p.stopDesc || "Parada " + p.stopCod).split("-")[0].trim()} • ${lineStr}`;
+        refreshCommutePresetLive(key, false);
+      }
+    });
+  }
+
+  document.querySelectorAll(".commute-cfg-btn").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      openCommuteConfig(btn.dataset.commute);
+    });
+  });
+
+  ["home", "work"].forEach((key) => {
+    const card = document.getElementById(`commute-card-${key}`);
+    if (card) {
+      card.addEventListener("click", () => {
+        const p = getCommutePresets()[key];
+        if (!p || !p.stopCod) {
+          openCommuteConfig(key);
+        } else {
+          refreshCommutePresetLive(key, true);
+        }
+      });
+    }
+  });
+
+  if (btnCloseCommuteCfg && commuteConfigModal) {
+    btnCloseCommuteCfg.addEventListener("click", () => {
+      commuteConfigModal.style.display = "none";
+    });
+  }
+  if (btnSaveCommuteCfg) {
+    btnSaveCommuteCfg.addEventListener("click", () => {
+      if (!commuteCfgStop || !commuteCfgStop.value) {
+        showToast("Salve ou selecione uma parada no mapa primeiro.");
+        return;
+      }
+      const opt = commuteCfgStop.options[commuteCfgStop.selectedIndex];
+      const lines = (commuteCfgLines ? commuteCfgLines.value : "")
+        .split(/[,;\s]+/)
+        .map((s) => normLineCode(s))
+        .filter(Boolean);
+      const presets = getCommutePresets();
+      presets[editingCommuteKey] = {
+        stopCod: commuteCfgStop.value,
+        stopDesc: opt ? (opt.dataset.desc || opt.textContent) : `Parada ${commuteCfgStop.value}`,
+        stopLat: opt ? opt.dataset.lat : "",
+        stopLng: opt ? opt.dataset.lng : "",
+        lines
+      };
+      saveCommutePresets(presets);
+      if (commuteConfigModal) commuteConfigModal.style.display = "none";
+      renderCommutePresets();
+      showToast("✅ Trajeto rápido salvo!");
+    });
+  }
+  if (btnClearCommuteCfg) {
+    btnClearCommuteCfg.addEventListener("click", () => {
+      const presets = getCommutePresets();
+      presets[editingCommuteKey] = null;
+      saveCommutePresets(presets);
+      if (commuteConfigModal) commuteConfigModal.style.display = "none";
+      renderCommutePresets();
+      showToast("Trajeto limpo.");
+    });
   }
 
   if (btnAbout && aboutModal) {
@@ -5845,6 +6725,8 @@
     for (const iti of activeRoutes.keys()) {
       fetchBusesForIti(iti);
     }
+    // Verifica alarmes ativos de embarque/desembarque
+    checkActiveTripAlarm();
   }, 10000);
 
   // Initialize immediately or on DOM ready
