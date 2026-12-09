@@ -1,0 +1,28 @@
+[
+  {
+    "version": "2.6.1",
+    "date": "Dez/2026",
+    "notes": [
+      "Atualizador nativo reescrito estilo Morphe/Metrolist, sem depender do Shizuku e sem configurações extras.",
+      "Busca automática por atualizações ao abrir, ao voltar ao app e a cada ~6h em 2º plano (mesmo fechado).",
+      "Download em 2º plano e instalação silenciosa pelo instalador nativo do Android quando você sai do app.",
+      "Tela 'O que há de novo' após cada atualização e histórico completo de versões em Sobre.",
+      "Log unificado (nativo + app) com opções para salvar .log em pasta escolhida ou compartilhar."
+    ]
+  },
+  {
+    "version": "2.6.0",
+    "date": "Dez/2026",
+    "notes": [
+      "Ônibus de Canoas e Porto Alegre em tempo real (SIU).",
+      "Até 10 paradas laranjas exibidas próximas ao centro da tela ao navegar no mapa.",
+      "Toque na parada mostra sentido, linhas por ordem de chegada, traçado da linha e tempo do próximo ônibus.",
+      "Traçados reais de ida/volta com destaque para o ônibus/linha selecionado e atenuação dos demais.",
+      "Memória contínua de frota sem piscar e paradas/linhas favoritas com previsões ao vivo.",
+      "Planejamento de trajeto Origem/Destino com botão IR.",
+      "Trensurb no mapa (com ativação/desativação direta em Sobre).",
+      "Abertura direta no GPS atual com painel inferior minimizado.",
+      "Mapa OpenStreetMap e Modo Desenvolvedor com zoom aplicado e logs."
+    ]
+  }
+]

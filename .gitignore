@@ -4,6 +4,7 @@ build/
 *.idsig
 *.apk.*
 META-INF/
+release_notes.md
 
 # Signing secrets (NUNCA subir a keystore ou senhas no repositório!)
 *.keystore

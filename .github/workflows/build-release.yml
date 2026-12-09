@@ -7,7 +7,7 @@ on:
       - master
     paths:
       - 'static/**'
-      - 'third_party/**'
+      - 'android_src/**'
       - 'build_apk.py'
       - '.github/workflows/build-release.yml'
   workflow_dispatch:
@@ -73,8 +73,7 @@ jobs:
         with:
           tag_name: v${{ steps.meta.outputs.version_name }}
           name: BusRadar v${{ steps.meta.outputs.version_name }} (Build ${{ steps.meta.outputs.version_code }})
-          body: |
-            Compilação automática do BusRadar v${{ steps.meta.outputs.version_name }} (Build ${{ steps.meta.outputs.version_code }}).
+          body_path: release_notes.md
           files: |
             BusRadar.apk
             version.json

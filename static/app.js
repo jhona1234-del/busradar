@@ -4992,6 +4992,7 @@
   const devTilesInfo = document.getElementById("dev-tiles-info");
   const devBtnOpenLog = document.getElementById("dev-btn-open-log");
   const devBtnSaveLog = document.getElementById("dev-btn-save-log");
+  const devBtnShareLog = document.getElementById("dev-btn-share-log");
   const devBtnCloseDev = document.getElementById("dev-btn-close-dev");
 
   let appLogoTapCount = 0;
@@ -5084,53 +5085,91 @@
     showToast(ok ? "💾 Arquivo .log salvo com sucesso!" : "⚠️ Não foi possível salvar o .log.");
   };
 
+  function buildUnifiedLogText() {
+    const jsPart = (window.appLogs || []).join("\n");
+    if (window.AndroidBridge && typeof window.AndroidBridge.readNativeLog === "function") {
+      let nativePart = "";
+      try {
+        nativePart = window.AndroidBridge.readNativeLog() || "";
+      } catch (e) {}
+      return "=== LOG NATIVO (Android) ===\n" + nativePart + "\n\n=== LOG DO APP ===\n" + jsPart;
+    }
+    return jsPart;
+  }
+
+  async function saveLogText(allText) {
+    if (!allText || !allText.trim()) {
+      showToast("Ainda não há linhas de log registradas.");
+      return;
+    }
+
+    if (window.AndroidBridge && typeof window.AndroidBridge.saveLogWithPicker === "function") {
+      window.AndroidBridge.saveLogWithPicker(allText);
+      return;
+    }
+
+    const now = new Date();
+    const pad = (n) => String(n).padStart(2, "0");
+    const fileName = `BusRadar_${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}.log`;
+
+    if (typeof window.showSaveFilePicker === "function") {
+      try {
+        const handle = await window.showSaveFilePicker({
+          suggestedName: fileName,
+          types: [{ description: "Log do BusRadar", accept: { "text/plain": [".log", ".txt"] } }]
+        });
+        const writable = await handle.createWritable();
+        await writable.write(allText);
+        await writable.close();
+        showToast("💾 Arquivo .log salvo no local escolhido!");
+        return;
+      } catch (err) {
+        if (err && err.name === "AbortError") return;
+      }
+    }
+
+    const blob = new Blob([allText], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    showToast("💾 Download do arquivo .log iniciado!");
+  }
+
   if (devBtnSaveLog) {
-    devBtnSaveLog.addEventListener("click", async () => {
-      const allText = (window.appLogs || []).join("\n");
-      if (!allText) {
+    devBtnSaveLog.addEventListener("click", () => {
+      saveLogText(buildUnifiedLogText());
+    });
+  }
+
+  if (devBtnShareLog) {
+    devBtnShareLog.addEventListener("click", async () => {
+      const texto = buildUnifiedLogText();
+      if (!texto || !texto.trim()) {
         showToast("Ainda não há linhas de log registradas.");
         return;
       }
-
-      if (window.AndroidBridge && typeof window.AndroidBridge.saveLogWithPicker === "function") {
-        window.AndroidBridge.saveLogWithPicker(allText);
+      if (window.AndroidBridge && typeof window.AndroidBridge.shareLog === "function") {
+        window.AndroidBridge.shareLog(texto);
         return;
       }
-
-      const now = new Date();
-      const pad = (n) => String(n).padStart(2, "0");
-      const fileName = `BusRadar_${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}.log`;
-
-      if (typeof window.showSaveFilePicker === "function") {
+      if (typeof navigator.share === "function") {
         try {
-          const handle = await window.showSaveFilePicker({
-            suggestedName: fileName,
-            types: [{ description: "Log do BusRadar", accept: { "text/plain": [".log", ".txt"] } }]
-          });
-          const writable = await handle.createWritable();
-          await writable.write(allText);
-          await writable.close();
-          showToast("💾 Arquivo .log salvo no local escolhido!");
+          await navigator.share({ title: "BusRadar log", text: texto });
           return;
         } catch (err) {
           if (err && err.name === "AbortError") return;
         }
       }
-
-      const blob = new Blob([allText], { type: "text/plain;charset=utf-8" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = fileName;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-      showToast("💾 Download do arquivo .log iniciado!");
+      saveLogText(texto);
     });
   }
 
-  // --- PREFERÊNCIAS DIRETAS NO SOBRE (Trensurb & Shizuku) ---
+  // --- PREFERÊNCIAS DIRETAS NO SOBRE (Trensurb & Auto-Update) ---
   const chkShowTrensurbAbout = document.getElementById("chk-show-trensurb");
   if (chkShowTrensurbAbout) {
     chkShowTrensurbAbout.checked = showTrensurb;
@@ -5141,19 +5180,7 @@
   }
 
   // --- NOVIDADES & HISTÓRICO DE VERSÕES ---
-  const VERSION_HISTORY = [
-    {
-      version: "2.6.0",
-      date: "Dez/2026",
-      highlights: [
-        "Suporte à instalação silenciosa em 2º plano via Shizuku (estilo Morphe), com ativação/desativação direta em Sobre e fallback nativo PackageInstaller.",
-        "Atualizações automáticas pela Rede Local e GitHub Releases em paralelo.",
-        "Até 10 paradas laranjas sempre próximas ao centro da tela (sem tags azuis poluentes), ordenadas por chegada com traçado e tempo do próximo ônibus ao tocar na linha.",
-        "Destaque e atenuação inteligente de ônibus em foco + memória contínua de frota e traçados discretos nas ruas.",
-        "Abertura direta no GPS com painel minimizado, remoção do modo simulação noturno, configurações simplificadas em Sobre e exportação do arquivo .log escolhendo o local."
-      ]
-    }
-  ];
+  const VERSION_HISTORY = window.BUSRADAR_CHANGELOG || [];
 
   function renderChangelogHistory() {
     const el = document.getElementById("about-changelog-list");
@@ -5162,10 +5189,10 @@
       <div style="background:rgba(255,255,255,0.04);border:1px solid ${idx === 0 ? "rgba(59,130,246,0.4)" : "rgba(255,255,255,0.08)"};border-radius:10px;padding:10px;">
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:5px;">
           <span style="font-size:0.8rem;font-weight:800;color:${idx === 0 ? "#60a5fa" : "#e2e8f0"};">v${item.version} ${idx === 0 ? "• Atual" : ""}</span>
-          <span style="font-size:0.68rem;color:var(--text-muted);">${item.date}</span>
+          <span style="font-size:0.68rem;color:var(--text-muted);">${item.date || ""}</span>
         </div>
         <ul style="margin:0;padding-left:16px;display:flex;flex-direction:column;gap:4px;font-size:0.72rem;color:#cbd5e1;line-height:1.35;">
-          ${item.highlights.map((h) => `<li>${h}</li>`).join("")}
+          ${(item.notes || item.highlights || []).map((h) => `<li>${h}</li>`).join("")}
         </ul>
       </div>
     `).join("");
@@ -5309,270 +5336,122 @@
     }
   }
 
-  // --- AUTO-UPDATER NATIVO (Shizuku Silent + PackageInstaller • Rede Local / GitHub Releases) ---
+  // --- AUTO-UPDATER NATIVO (PackageInstaller • Rede Local / GitHub Releases) ---
   const apkUpdaterCard = document.getElementById("apk-updater-card");
   const apkCurrentVerEl = document.getElementById("apk-current-version");
   const apkUpdateStatusEl = document.getElementById("apk-update-status");
+  const apkUpdateNotesEl = document.getElementById("apk-update-notes");
+  const updaterPermBanner = document.getElementById("updater-perm-banner");
+  const btnUpdaterPermFix = document.getElementById("btn-updater-perm-fix");
   const apkProgressWrap = document.getElementById("apk-update-progress-wrap");
   const apkProgressBar = document.getElementById("apk-update-progress-bar");
   const updaterLanInput = document.getElementById("updater-lan-url");
   const updaterGhInput = document.getElementById("updater-gh-repo");
   const btnCheckApkUpdate = document.getElementById("btn-check-apk-update");
   const btnInstallApkUpdate = document.getElementById("btn-install-apk-update");
-
-  const shizukuSettingRow = document.getElementById("shizuku-setting-row");
-  const chkUseShizuku = document.getElementById("chk-use-shizuku");
-  const shizukuSettingHint = document.getElementById("shizuku-setting-hint");
-  const shizukuPromptModal = document.getElementById("shizuku-prompt-modal");
-  const btnShizukuYes = document.getElementById("btn-shizuku-confirm-yes");
-  const btnShizukuNo = document.getElementById("btn-shizuku-confirm-no");
+  const autoUpdateRow = document.getElementById("auto-update-setting-row");
+  const chkAutoUpdate = document.getElementById("chk-auto-update");
 
   let pendingApkUpdate = null;
-  let pendingUpdateAfterShizukuPerm = null;
+  let lastUpdateCheckAt = 0;
 
-  function getShizukuPref() {
-    return localStorage.getItem("busradar_shizuku_mode") || "unset"; // "unset" | "enabled" | "disabled"
-  }
+  const hasNativeUpdater = !!(window.AndroidBridge && typeof window.AndroidBridge.checkForUpdates === "function");
 
-  function setShizukuPref(mode) {
-    localStorage.setItem("busradar_shizuku_mode", mode);
-    syncShizukuSettingUI();
-  }
-
-  function syncShizukuSettingUI() {
-    if (!window.AndroidBridge || !shizukuSettingRow) return;
-    shizukuSettingRow.style.display = "flex";
-    const pref = getShizukuPref();
-    const avail = typeof window.AndroidBridge.isShizukuAvailable === "function" && window.AndroidBridge.isShizukuAvailable();
-    const hasPerm = typeof window.AndroidBridge.hasShizukuPermission === "function" && window.AndroidBridge.hasShizukuPermission();
-
-    if (chkUseShizuku) {
-      chkUseShizuku.checked = (pref === "enabled");
+  function readUpdatePrefs() {
+    if (!window.AndroidBridge || typeof window.AndroidBridge.getUpdatePrefs !== "function") {
+      return {};
     }
-    if (shizukuSettingHint) {
-      if (!avail) {
-        shizukuSettingHint.textContent = "Shizuku não está ativo agora. Inicie o serviço Shizuku no celular para instalar sem perguntas.";
-      } else if (pref === "enabled" && hasPerm) {
-        shizukuSettingHint.textContent = "✓ Ativo e autorizado: atualizações instalam em 2º plano sem perguntas.";
-      } else if (pref === "enabled") {
-        shizukuSettingHint.textContent = "Ativado (aguardando autorização única no Shizuku).";
-      } else {
-        shizukuSettingHint.textContent = "Desativado (usando instalador padrão). Ative para atualizar sem perguntas.";
-      }
+    try {
+      return JSON.parse(window.AndroidBridge.getUpdatePrefs() || "{}");
+    } catch (e) {
+      return {};
     }
   }
 
-  window.onNativeShizukuReady = function () {
-    syncShizukuSettingUI();
-  };
-
-  window.onNativeShizukuPermission = function (granted) {
-    if (granted) {
-      setShizukuPref("enabled");
-      showToast("⚡ Shizuku autorizado! Atualizações agora rodam em 2º plano.");
-      if (pendingUpdateAfterShizukuPerm) {
-        const url = pendingUpdateAfterShizukuPerm;
-        pendingUpdateAfterShizukuPerm = null;
-        startApkDownloadInstall(url, true);
-      }
-    } else {
-      setShizukuPref("disabled");
-      showToast("⚠️ Permissão do Shizuku negada. Usando instalador padrão.");
-      if (pendingUpdateAfterShizukuPerm) {
-        const url = pendingUpdateAfterShizukuPerm;
-        pendingUpdateAfterShizukuPerm = null;
-        startApkDownloadInstall(url, false);
-      }
+  function renderUpdaterState() {
+    if (!hasNativeUpdater) return;
+    const prefs = readUpdatePrefs();
+    if (chkAutoUpdate) {
+      chkAutoUpdate.checked = (prefs.autoUpdate !== false);
     }
-  };
-
-  if (chkUseShizuku) {
-    chkUseShizuku.addEventListener("change", () => {
-      if (!window.AndroidBridge) return;
-      if (chkUseShizuku.checked) {
-        const avail = typeof window.AndroidBridge.isShizukuAvailable === "function" && window.AndroidBridge.isShizukuAvailable();
-        if (!avail) {
-          chkUseShizuku.checked = false;
-          setShizukuPref("disabled");
-          showToast("⚠️ Inicie o Shizuku no celular primeiro para ativar o modo silencioso.");
-          return;
-        }
-        const hasPerm = typeof window.AndroidBridge.hasShizukuPermission === "function" && window.AndroidBridge.hasShizukuPermission();
-        if (hasPerm) {
-          setShizukuPref("enabled");
-          showToast("⚡ Instalação silenciosa via Shizuku ativada!");
-        } else if (typeof window.AndroidBridge.requestShizukuPermission === "function") {
-          window.AndroidBridge.requestShizukuPermission();
-        }
-      } else {
-        setShizukuPref("disabled");
-        showToast("Shizuku desativado para atualizações.");
-      }
-    });
+    if (updaterLanInput && !updaterLanInput.value) {
+      updaterLanInput.value = prefs.lanUrl || "http://192.168.100.179:8000";
+    }
+    if (updaterGhInput && !updaterGhInput.value) {
+      updaterGhInput.value = prefs.ghRepo || "jhona1234-del/busradar";
+    }
+    if (updaterPermBanner) {
+      updaterPermBanner.style.display = (prefs.canInstall === false) ? "block" : "none";
+    }
+    if (!pendingApkUpdate && prefs.lastError && apkUpdateStatusEl) {
+      apkUpdateStatusEl.innerHTML = `<span style="color:#f87171;">⚠️ Última tentativa: ${prefs.lastError}</span>`;
+    }
   }
 
-  function compareSemverStr(a, b) {
-    const pa = String(a || "0").replace(/^v/i, "").split(".").map((n) => parseInt(n, 10) || 0);
-    const pb = String(b || "0").replace(/^v/i, "").split(".").map((n) => parseInt(n, 10) || 0);
-    const len = Math.max(pa.length, pb.length);
-    for (let i = 0; i < len; i++) {
-      const va = pa[i] || 0;
-      const vb = pb[i] || 0;
-      if (va > vb) return 1;
-      if (va < vb) return -1;
+  function checkApkUpdates(manual) {
+    if (!hasNativeUpdater) return;
+    lastUpdateCheckAt = Date.now();
+    window._updateCheckManual = !!manual;
+    if (manual && apkUpdateStatusEl) {
+      apkUpdateStatusEl.textContent = "🔄 Procurando atualizações (rede local e GitHub)...";
     }
-    return 0;
+    const prefs = readUpdatePrefs();
+    window.AndroidBridge.checkForUpdates(prefs.autoUpdate !== false);
   }
 
-  function startApkDownloadInstall(apkUrl, preferShizuku) {
-    if (!window.AndroidBridge || typeof window.AndroidBridge.downloadAndInstallUpdate !== "function") return;
-    if (btnInstallApkUpdate) {
-      btnInstallApkUpdate.disabled = true;
-      btnInstallApkUpdate.textContent = preferShizuku ? "⚡ Instalando em 2º plano..." : "⏳ Baixando...";
-    }
-    if (apkProgressWrap) apkProgressWrap.style.display = "block";
-    if (apkProgressBar) apkProgressBar.style.width = "4%";
-    window.AndroidBridge.downloadAndInstallUpdate(apkUrl, Boolean(preferShizuku));
-  }
-
-  function triggerApkUpdateInstall(apkUrl) {
-    if (!apkUrl || !window.AndroidBridge) return;
-    const pref = getShizukuPref();
-    const shizukuAvail = typeof window.AndroidBridge.isShizukuAvailable === "function" && window.AndroidBridge.isShizukuAvailable();
-    const shizukuPerm = typeof window.AndroidBridge.hasShizukuPermission === "function" && window.AndroidBridge.hasShizukuPermission();
-
-    // Na primeira vez, se o Shizuku estiver disponível, pergunta ao usuário se quer usar esse modo
-    if (pref === "unset" && shizukuAvail && shizukuPromptModal) {
-      shizukuPromptModal.style.display = "flex";
-      if (btnShizukuYes) {
-        btnShizukuYes.onclick = () => {
-          shizukuPromptModal.style.display = "none";
-          if (shizukuPerm) {
-            setShizukuPref("enabled");
-            startApkDownloadInstall(apkUrl, true);
-          } else {
-            pendingUpdateAfterShizukuPerm = apkUrl;
-            window.AndroidBridge.requestShizukuPermission();
-          }
-        };
-      }
-      if (btnShizukuNo) {
-        btnShizukuNo.onclick = () => {
-          shizukuPromptModal.style.display = "none";
-          setShizukuPref("disabled");
-          startApkDownloadInstall(apkUrl, false);
-        };
-      }
-      return;
-    }
-
-    if (pref === "enabled" && shizukuAvail) {
-      if (shizukuPerm) {
-        startApkDownloadInstall(apkUrl, true);
-      } else {
-        pendingUpdateAfterShizukuPerm = apkUrl;
-        window.AndroidBridge.requestShizukuPermission();
-      }
-      return;
-    }
-
-    startApkDownloadInstall(apkUrl, false);
-  }
-
-  async function checkApkUpdates(silent = true) {
-    if (!window.AndroidBridge || typeof window.AndroidBridge.getAppVersionCode !== "function") return;
-    const localCode = window.AndroidBridge.getAppVersionCode();
-    const localName = window.AndroidBridge.getAppVersionName();
-    const lanBase = ((updaterLanInput && updaterLanInput.value) || localStorage.getItem("busradar_updater_lan") || "http://192.168.100.179:8000").trim().replace(/\/+$/, "");
-    const ghRepo = ((updaterGhInput && updaterGhInput.value) || localStorage.getItem("busradar_updater_gh") || "jhona1234-del/busradar").trim();
-
-    if (!silent && apkUpdateStatusEl) {
-      apkUpdateStatusEl.textContent = "🔄 Consultando rede local e GitHub Releases...";
-    }
-
-    const candidates = [];
-
-    const checkLan = async () => {
-      if (!lanBase) return;
-      try {
-        const lanData = await Promise.race([
-          smartFetch(`${lanBase}/api/version`, false),
-          new Promise((res) => setTimeout(() => res(null), 2800))
-        ]);
-        if (lanData && lanData.versionCode) {
-          const isNewer = lanData.versionCode > localCode || compareSemverStr(lanData.versionName, localName) > 0;
-          if (isNewer) {
-            candidates.push({
-              versionCode: lanData.versionCode,
-              versionName: lanData.versionName || String(lanData.versionCode),
-              apkUrl: `${lanBase}${lanData.apkUrl || "/BusRadar.apk"}`,
-              source: "Rede Local"
-            });
-          }
-        }
-      } catch (e) {}
-    };
-
-    const checkGh = async () => {
-      if (!ghRepo || !ghRepo.includes("/")) return;
-      try {
-        const ghData = await smartFetch(`https://api.github.com/repos/${ghRepo}/releases/latest`, false);
-        if (ghData && ghData.tag_name && Array.isArray(ghData.assets)) {
-          const apkAsset = ghData.assets.find((a) => String(a.name || "").toLowerCase().endsWith(".apk"));
-          const verAsset = ghData.assets.find((a) => String(a.name || "").toLowerCase() === "version.json");
-          let ghCode = 0;
-          let ghName = String(ghData.tag_name).replace(/^v/i, "");
-          if (verAsset && verAsset.browser_download_url) {
-            try {
-              const vJson = await smartFetch(verAsset.browser_download_url, false);
-              if (vJson && vJson.versionCode) {
-                ghCode = parseInt(vJson.versionCode, 10) || 0;
-                if (vJson.versionName) ghName = vJson.versionName;
-              }
-            } catch (e) {}
-          }
-          const isNewer = (ghCode > localCode) || compareSemverStr(ghName, localName) > 0;
-          if (isNewer && apkAsset && apkAsset.browser_download_url) {
-            candidates.push({
-              versionCode: ghCode,
-              versionName: ghName,
-              apkUrl: apkAsset.browser_download_url,
-              source: "GitHub Releases"
-            });
-          }
-        }
-      } catch (e) {}
-    };
-
-    await Promise.all([checkGh(), checkLan()]);
-
-    if (candidates.length > 0) {
-      candidates.sort((a, b) => (b.versionCode - a.versionCode) || compareSemverStr(b.versionName, a.versionName));
-      pendingApkUpdate = candidates[0];
-      if (apkUpdateStatusEl) {
-        apkUpdateStatusEl.innerHTML = `<span style="color:#34d399;font-weight:700;">🚀 Nova versão v${pendingApkUpdate.versionName} encontrada (${pendingApkUpdate.source})!</span>`;
-      }
-      if (btnInstallApkUpdate) {
-        btnInstallApkUpdate.style.display = "block";
-        btnInstallApkUpdate.textContent = `⚡ Atualizar p/ v${pendingApkUpdate.versionName}`;
-      }
-      // Se Shizuku já estiver ativado e autorizado, instala silenciosamente em 2º plano igual Morphe!
-      const pref = getShizukuPref();
-      const hasShizukuReady = pref === "enabled" && typeof window.AndroidBridge.hasShizukuPermission === "function" && window.AndroidBridge.hasShizukuPermission();
-      if (silent && hasShizukuReady) {
-        showToast(`⚡ Baixando e instalando v${pendingApkUpdate.versionName} em 2º plano via Shizuku...`);
-        startApkDownloadInstall(pendingApkUpdate.apkUrl, true);
-      } else if (silent) {
-        showToast(`🚀 Atualização v${pendingApkUpdate.versionName} disponível (${pendingApkUpdate.source})! Abra "Sobre" para instalar.`);
-      }
-    } else {
+  window.onNativeUpdateCheck = function (jsonStr) {
+    const manual = !!window._updateCheckManual;
+    window._updateCheckManual = false;
+    if (!jsonStr) {
       pendingApkUpdate = null;
       if (btnInstallApkUpdate) btnInstallApkUpdate.style.display = "none";
-      if (!silent && apkUpdateStatusEl) {
-        apkUpdateStatusEl.textContent = `✓ Você já está na versão mais recente (v${localName} • Build ${localCode}).`;
+      if (apkUpdateNotesEl) apkUpdateNotesEl.style.display = "none";
+      if (manual && apkUpdateStatusEl && hasNativeUpdater) {
+        const curName = window.AndroidBridge.getAppVersionName();
+        const curCode = window.AndroidBridge.getAppVersionCode();
+        apkUpdateStatusEl.textContent = `✓ Você já está na versão mais recente (v${curName} • Build ${curCode}).`;
+      }
+      return;
+    }
+
+    let info = null;
+    try {
+      info = typeof jsonStr === "string" ? JSON.parse(jsonStr) : jsonStr;
+    } catch (e) {
+      return;
+    }
+    if (!info || !info.apkUrl) return;
+
+    pendingApkUpdate = info;
+    if (apkUpdateStatusEl) {
+      apkUpdateStatusEl.innerHTML = `<span style="color:#34d399;font-weight:700;">🚀 Nova versão v${info.versionName} disponível (${info.source || "GitHub"})</span>`;
+    }
+    if (btnInstallApkUpdate) {
+      btnInstallApkUpdate.style.display = "block";
+      btnInstallApkUpdate.disabled = false;
+      btnInstallApkUpdate.textContent = `⚡ Instalar v${info.versionName} agora`;
+    }
+    if (apkUpdateNotesEl) {
+      if (info.notes && String(info.notes).trim()) {
+        apkUpdateNotesEl.style.display = "block";
+        apkUpdateNotesEl.textContent = String(info.notes).trim();
+      } else {
+        apkUpdateNotesEl.style.display = "none";
       }
     }
-  }
+    const prefs = readUpdatePrefs();
+    if (prefs.autoUpdate === false) {
+      showToast(`🚀 Nova versão v${info.versionName} disponível (${info.source || "GitHub"})! Abra "Sobre" para instalar.`);
+    }
+  };
+
+  window.onNativeUpdateReady = function (versionName) {
+    if (apkProgressWrap) apkProgressWrap.style.display = "none";
+    if (apkUpdateStatusEl) {
+      apkUpdateStatusEl.innerHTML = `<span style="color:#34d399;font-weight:700;">✅ v${versionName} baixada em 2º plano — instala sozinha quando você sair do app.</span>`;
+    }
+    showToast(`✅ v${versionName} baixada — instala sozinha ao sair do app.`);
+  };
 
   window.onNativeUpdateProgress = function (pct) {
     if (apkProgressWrap) apkProgressWrap.style.display = "block";
@@ -5583,13 +5462,14 @@
   window.onNativeUpdateStatus = function (ok, msg) {
     if (btnInstallApkUpdate) {
       btnInstallApkUpdate.disabled = false;
-      btnInstallApkUpdate.textContent = pendingApkUpdate ? `⚡ Atualizar p/ v${pendingApkUpdate.versionName}` : "⚡ Atualizar Agora";
+      btnInstallApkUpdate.textContent = pendingApkUpdate ? `⚡ Instalar v${pendingApkUpdate.versionName} agora` : "⚡ Instalar agora";
     }
     if (msg === "PERMISSION_REQUIRED") {
+      if (updaterPermBanner) updaterPermBanner.style.display = "block";
       if (apkUpdateStatusEl) {
-        apkUpdateStatusEl.innerHTML = `<span style="color:#fbbf24;">⚠️ Ative <b>"Permitir desta fonte"</b> na tela do Android (apenas 1x) e toque em Atualizar novamente.</span>`;
+        apkUpdateStatusEl.innerHTML = `<span style="color:#fbbf24;">⚠️ Ative 'Permitir desta fonte' para o BusRadar (só 1 vez). Depois as atualizações instalam sozinhas.</span>`;
       }
-      showToast("Ative 'Permitir desta fonte' e toque novamente em Atualizar.");
+      showToast("Ative 'Permitir desta fonte' para o BusRadar (só 1 vez).");
       return;
     }
     if (ok) {
@@ -5602,40 +5482,107 @@
     }
   };
 
-  if (window.AndroidBridge && typeof window.AndroidBridge.downloadAndInstallUpdate === "function" && apkUpdaterCard) {
+  window.onAppResume = function () {
+    if (!hasNativeUpdater) return;
+    renderUpdaterState();
+    if (Date.now() - lastUpdateCheckAt > 3600000) {
+      checkApkUpdates(false);
+    }
+  };
+
+  if (hasNativeUpdater && apkUpdaterCard) {
     apkUpdaterCard.style.display = "block";
-    syncShizukuSettingUI();
+    if (autoUpdateRow) autoUpdateRow.style.display = "flex";
     const curVer = window.AndroidBridge.getAppVersionName();
     const curCode = window.AndroidBridge.getAppVersionCode();
     if (apkCurrentVerEl) apkCurrentVerEl.textContent = `v${curVer} (Build ${curCode})`;
+    renderUpdaterState();
+
+    if (chkAutoUpdate) {
+      chkAutoUpdate.addEventListener("change", () => {
+        const val = chkAutoUpdate.checked ? "true" : "false";
+        window.AndroidBridge.setUpdatePref("auto_update", val);
+        showToast(chkAutoUpdate.checked ? "⚡ Atualização automática em 2º plano ativada!" : "Atualização automática desativada.");
+      });
+    }
     if (updaterLanInput) {
-      updaterLanInput.value = localStorage.getItem("busradar_updater_lan") || "http://192.168.100.179:8000";
       updaterLanInput.addEventListener("change", () => {
-        localStorage.setItem("busradar_updater_lan", updaterLanInput.value.trim());
+        window.AndroidBridge.setUpdatePref("lan_url", updaterLanInput.value.trim());
       });
     }
     if (updaterGhInput) {
-      updaterGhInput.value = localStorage.getItem("busradar_updater_gh") || "jhona1234-del/busradar";
       updaterGhInput.addEventListener("change", () => {
-        localStorage.setItem("busradar_updater_gh", updaterGhInput.value.trim());
+        window.AndroidBridge.setUpdatePref("gh_repo", updaterGhInput.value.trim());
+      });
+    }
+    if (btnUpdaterPermFix) {
+      btnUpdaterPermFix.addEventListener("click", () => {
+        if (typeof window.AndroidBridge.openInstallPermissionSettings === "function") {
+          window.AndroidBridge.openInstallPermissionSettings();
+        }
       });
     }
     if (btnCheckApkUpdate) {
-      btnCheckApkUpdate.addEventListener("click", () => checkApkUpdates(false));
+      btnCheckApkUpdate.addEventListener("click", () => checkApkUpdates(true));
     }
     if (btnInstallApkUpdate) {
       btnInstallApkUpdate.addEventListener("click", () => {
         if (!pendingApkUpdate || !pendingApkUpdate.apkUrl) return;
-        triggerApkUpdateInstall(pendingApkUpdate.apkUrl);
+        btnInstallApkUpdate.disabled = true;
+        btnInstallApkUpdate.textContent = "⏳ Instalando... o app vai reiniciar";
+        if (apkProgressWrap) apkProgressWrap.style.display = "block";
+        if (apkProgressBar) apkProgressBar.style.width = "4%";
+        window.AndroidBridge.installUpdateNow(pendingApkUpdate.apkUrl);
       });
     }
-    setTimeout(() => checkApkUpdates(true), 4500);
+    setTimeout(() => checkApkUpdates(false), 3000);
   }
+
+  function maybeShowWhatsNew() {
+    const atual = (window.AndroidBridge && typeof window.AndroidBridge.getAppVersionName === "function")
+      ? window.AndroidBridge.getAppVersionName()
+      : (VERSION_HISTORY[0] ? VERSION_HISTORY[0].version : "");
+    const aboutVerLbl = document.getElementById("about-version-label");
+    if (aboutVerLbl && atual) {
+      aboutVerLbl.textContent = `Versão ${atual}`;
+    }
+    if (!atual) return;
+
+    let last = "";
+    try {
+      last = localStorage.getItem("busradar_last_seen_version") || "";
+      localStorage.setItem("busradar_last_seen_version", atual);
+    } catch (e) {}
+
+    const justUpdated = hasNativeUpdater ? (readUpdatePrefs().justUpdated || "") : "";
+    if ((last && last !== atual) || justUpdated === atual) {
+      const entry = VERSION_HISTORY.find((v) => v.version === atual) || VERSION_HISTORY[0];
+      const modal = document.getElementById("whats-new-modal");
+      const titleEl = document.getElementById("whats-new-title");
+      const listEl = document.getElementById("whats-new-list");
+      const okBtn = document.getElementById("btn-whats-new-ok");
+      if (modal && listEl && entry) {
+        if (titleEl) titleEl.textContent = `O que há de novo na v${atual}`;
+        const notes = entry.notes || entry.highlights || [];
+        listEl.innerHTML = notes.map((n) => `<li>${n}</li>`).join("");
+        modal.style.display = "flex";
+        if (okBtn) {
+          okBtn.onclick = () => {
+            modal.style.display = "none";
+            if (hasNativeUpdater) {
+              window.AndroidBridge.setUpdatePref("just_updated_ack", "1");
+            }
+          };
+        }
+      }
+    }
+  }
+  maybeShowWhatsNew();
 
   function openAboutModal() {
     if (!aboutModal) return;
     if (chkShowTrensurbAbout) chkShowTrensurbAbout.checked = showTrensurb;
-    syncShizukuSettingUI();
+    if (hasNativeUpdater) renderUpdaterState();
     aboutModal.style.display = "flex";
     refreshAdbStatus();
   }
