@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
+import hashlib
 import json
 import os
 import shutil
 import subprocess
 import sys
+import zipfile
 
-VERSION_CODE = 37
-VERSION_NAME = "2.6.2"
+VERSION_CODE = 38
+VERSION_NAME = "2.7.0"
+MIN_SHELL_CODE = 38
 
 WORKSPACE = os.path.dirname(os.path.abspath(__file__))
 IS_WIN = os.name == "nt"
@@ -36,6 +39,7 @@ OBJ_DIR = os.path.join(BUILD_DIR, "obj")
 RES_DIR = os.path.join(BUILD_DIR, "res")
 ASSETS_DIR = os.path.join(BUILD_DIR, "assets")
 FINAL_APK = os.path.join(WORKSPACE, "BusRadar.apk")
+FINAL_BUNDLE = os.path.join(WORKSPACE, "web-bundle.zip")
 
 print("=========================================")
 print(f"  Compilando BusRadar.apk v{VERSION_NAME} (Build {VERSION_CODE})")
@@ -83,7 +87,7 @@ for root, _, files in os.walk(STATIC_DIR):
     target_dir = os.path.join(ASSETS_DIR, rel_path) if rel_path != "." else ASSETS_DIR
     os.makedirs(target_dir, exist_ok=True)
     for f in files:
-        if not f.endswith(".apk"):
+        if not f.endswith(".apk") and not f.endswith(".zip"):
             shutil.copy2(os.path.join(root, f), os.path.join(target_dir, f))
 
 # Generate Multi-Density Launcher Icons
@@ -111,19 +115,22 @@ else:
 
 print(f"[1/7] Assets preparados ({len(os.listdir(ASSETS_DIR))} itens)")
 
-# 2. network_security_config.xml
+# 2. network_security_config.xml (HTTPS padrão + exceção estrita para API SIU)
 net_sec_config = """<?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
-    <base-config cleartextTrafficPermitted="true">
+    <base-config cleartextTrafficPermitted="false">
         <trust-anchors>
             <certificates src="system" />
         </trust-anchors>
     </base-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">siumobile.com.br</domain>
+    </domain-config>
 </network-security-config>"""
 with open(os.path.join(RES_DIR, "xml", "network_security_config.xml"), "w", encoding="utf-8") as f:
     f.write(net_sec_config)
 
-# 3. AndroidManifest.xml (Android 8.0+ até Android 17 + Native Self-Updater + JobScheduler)
+# 3. AndroidManifest.xml (Casca limpa: WebView + GPS + Notificações + OTA Web-Bundle)
 manifest_content = f"""<?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.busradar"
@@ -138,9 +145,8 @@ manifest_content = f"""<?xml version="1.0" encoding="utf-8"?>
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
-    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
-    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.VIBRATE" />
 
     <application
         android:label="BusRadar"
@@ -149,7 +155,6 @@ manifest_content = f"""<?xml version="1.0" encoding="utf-8"?>
         android:hardwareAccelerated="true"
         android:largeHeap="true"
         android:networkSecurityConfig="@xml/network_security_config"
-        android:usesCleartextTraffic="true"
         android:hasCode="true"
         android:theme="@android:style/Theme.NoTitleBar">
         <activity
@@ -162,20 +167,6 @@ manifest_content = f"""<?xml version="1.0" encoding="utf-8"?>
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-        <service
-            android:name=".UpdateJobService"
-            android:permission="android.permission.BIND_JOB_SERVICE"
-            android:exported="false" />
-        <receiver
-            android:name=".InstallReceiver"
-            android:exported="false" />
-        <receiver
-            android:name=".UpdateReceiver"
-            android:exported="false">
-            <intent-filter>
-                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
-            </intent-filter>
-        </receiver>
     </application>
 </manifest>"""
 
@@ -306,23 +297,38 @@ cmd_apksigner = [
 ]
 subprocess.run(cmd_apksigner, shell=IS_WIN, check=True, stdout=subprocess.DEVNULL)
 
+# Package OTA web-bundle.zip & compute SHA-256
+with zipfile.ZipFile(FINAL_BUNDLE, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
+    for root, _, files in os.walk(ASSETS_DIR):
+        for fname in sorted(files):
+            if fname in ("version.json", "BusRadar.apk", "web-bundle.zip"):
+                continue
+            full_path = os.path.join(root, fname)
+            rel_path = os.path.relpath(full_path, ASSETS_DIR).replace("\\", "/")
+            zf.write(full_path, rel_path)
+
+with open(FINAL_BUNDLE, "rb") as bf:
+    bundle_sha256 = hashlib.sha256(bf.read()).hexdigest()
+
 # Copy APK to static/ and write version.json manifest
 shutil.copy2(FINAL_APK, os.path.join(STATIC_DIR, "BusRadar.apk"))
 version_meta = {
     "versionCode": VERSION_CODE,
     "versionName": VERSION_NAME,
+    "minShellCode": MIN_SHELL_CODE,
+    "bundleName": "web-bundle.zip",
+    "bundleSha256": bundle_sha256,
     "apkName": "BusRadar.apk",
 }
 for v_path in [os.path.join(WORKSPACE, "version.json"), os.path.join(STATIC_DIR, "version.json")]:
     with open(v_path, "w", encoding="utf-8") as vf:
         json.dump(version_meta, vf, indent=2)
 
-print("[7/7] APK assinado com sucesso!")
+print("[7/7] APK assinado e web-bundle.zip gerados com sucesso!")
 print("=========================================")
-print(f"  [+] APK PRONTO: {FINAL_APK}")
-print(f"  [+] Versão:     v{VERSION_NAME} (Build {VERSION_CODE})")
-print(f"  [+] Cópia Web:  {os.path.join(STATIC_DIR, 'BusRadar.apk')}")
-print(f"  [+] Tamanho:    {os.path.getsize(FINAL_APK) / 1024:.1f} KB")
+print(f"  [+] APK PRONTO: {FINAL_APK} ({os.path.getsize(FINAL_APK) / 1024:.1f} KB)")
+print(f"  [+] OTA BUNDLE: {FINAL_BUNDLE} ({os.path.getsize(FINAL_BUNDLE) / 1024:.1f} KB)")
+print(f"  [+] Versão:     v{VERSION_NAME} (Build {VERSION_CODE} • minShell {MIN_SHELL_CODE})")
 print("=========================================")
 
 if "--install" in sys.argv:

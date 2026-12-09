@@ -1,7 +1,6 @@
 package com.busradar;
 
 import android.content.Context;
-import android.os.Environment;
 import android.util.Log;
 
 import java.io.File;
@@ -25,12 +24,8 @@ public final class AppLog {
             File extDir = ctx.getExternalFilesDir(null);
             if (extDir != null) {
                 list.add(new File(extDir, "BusRadar_log.txt"));
-            }
-        } catch (Throwable ignored) {}
-        try {
-            File docsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS);
-            if (docsDir != null && (docsDir.exists() || docsDir.mkdirs())) {
-                list.add(new File(docsDir, "BusRadar_log.txt"));
+            } else {
+                list.add(new File(ctx.getFilesDir(), "BusRadar_log.txt"));
             }
         } catch (Throwable ignored) {}
         return list;

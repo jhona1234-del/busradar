@@ -4238,7 +4238,11 @@
           if (etaMins <= 3) {
             activeBusAlarm.triggered = true;
             playProximityChime();
-            showToast(`🔔 ALARME: Ônibus ${activeBusAlarm.busId} se aproximando! Chegada em ~${etaMins} min!`);
+            const alertMsg = `Ônibus ${activeBusAlarm.busId} se aproximando! Chegada em ~${etaMins} min!`;
+            showToast(`🔔 ALARME: ${alertMsg}`);
+            if (window.AndroidBridge && typeof window.AndroidBridge.showNotification === "function") {
+              window.AndroidBridge.showNotification(4101, "🚌 Ônibus chegando!", alertMsg);
+            }
           }
         }
 
@@ -5422,6 +5426,9 @@
           codIti: currentSelectedBus.codIti,
           triggered: false
         };
+        if (window.AndroidBridge && typeof window.AndroidBridge.hasNotificationPermission === "function" && !window.AndroidBridge.hasNotificationPermission()) {
+          window.AndroidBridge.requestNotificationPermission();
+        }
         btnAlarmBus.classList.add("active");
         btnAlarmBus.textContent = "🔕 Alarme Ligado";
         playProximityChime();
@@ -5511,23 +5518,21 @@
     }
   }
 
-  // --- AUTO-UPDATER NATIVO (PackageInstaller • Rede Local / GitHub Releases) ---
+  // --- AUTO-UPDATER INSTANTÂNEO OTA (Web-Bundle via GitHub Releases, sem reinstalar APK) ---
   const apkUpdaterCard = document.getElementById("apk-updater-card");
   const apkCurrentVerEl = document.getElementById("apk-current-version");
   const apkUpdateStatusEl = document.getElementById("apk-update-status");
   const apkUpdateNotesEl = document.getElementById("apk-update-notes");
-  const updaterPermBanner = document.getElementById("updater-perm-banner");
-  const btnUpdaterPermFix = document.getElementById("btn-updater-perm-fix");
   const apkProgressWrap = document.getElementById("apk-update-progress-wrap");
   const apkProgressBar = document.getElementById("apk-update-progress-bar");
-  const updaterLanInput = document.getElementById("updater-lan-url");
   const updaterGhInput = document.getElementById("updater-gh-repo");
   const btnCheckApkUpdate = document.getElementById("btn-check-apk-update");
   const btnInstallApkUpdate = document.getElementById("btn-install-apk-update");
   const autoUpdateRow = document.getElementById("auto-update-setting-row");
   const chkAutoUpdate = document.getElementById("chk-auto-update");
 
-  let pendingApkUpdate = null;
+  let pendingOtaUpdate = null;
+  let otaReadyVersion = null;
   let lastUpdateCheckAt = 0;
 
   const hasNativeUpdater = !!(window.AndroidBridge && typeof window.AndroidBridge.checkForUpdates === "function");
@@ -5549,16 +5554,10 @@
     if (chkAutoUpdate) {
       chkAutoUpdate.checked = (prefs.autoUpdate !== false);
     }
-    if (updaterLanInput && !updaterLanInput.value) {
-      updaterLanInput.value = prefs.lanUrl || "http://192.168.100.179:8000";
-    }
     if (updaterGhInput && !updaterGhInput.value) {
       updaterGhInput.value = prefs.ghRepo || "jhona1234-del/busradar";
     }
-    if (updaterPermBanner) {
-      updaterPermBanner.style.display = (prefs.canInstall === false) ? "block" : "none";
-    }
-    if (!pendingApkUpdate && prefs.lastError && apkUpdateStatusEl) {
+    if (!pendingOtaUpdate && !otaReadyVersion && prefs.lastError && apkUpdateStatusEl) {
       apkUpdateStatusEl.innerHTML = `<span style="color:#f87171;">⚠️ Última tentativa: ${prefs.lastError}</span>`;
     }
   }
@@ -5568,7 +5567,7 @@
     lastUpdateCheckAt = Date.now();
     window._updateCheckManual = !!manual;
     if (manual && apkUpdateStatusEl) {
-      apkUpdateStatusEl.textContent = "🔄 Procurando atualizações (rede local e GitHub)...";
+      apkUpdateStatusEl.textContent = "🔄 Procurando novidades no GitHub Releases...";
     }
     const prefs = readUpdatePrefs();
     window.AndroidBridge.checkForUpdates(prefs.autoUpdate !== false);
@@ -5578,8 +5577,8 @@
     const manual = !!window._updateCheckManual;
     window._updateCheckManual = false;
     if (!jsonStr) {
-      pendingApkUpdate = null;
-      if (btnInstallApkUpdate) btnInstallApkUpdate.style.display = "none";
+      pendingOtaUpdate = null;
+      if (!otaReadyVersion && btnInstallApkUpdate) btnInstallApkUpdate.style.display = "none";
       if (apkUpdateNotesEl) apkUpdateNotesEl.style.display = "none";
       if (manual && apkUpdateStatusEl && hasNativeUpdater) {
         const curName = window.AndroidBridge.getAppVersionName();
@@ -5595,16 +5594,18 @@
     } catch (e) {
       return;
     }
-    if (!info || !info.apkUrl) return;
+    if (!info) return;
 
-    pendingApkUpdate = info;
+    pendingOtaUpdate = info;
     if (apkUpdateStatusEl) {
       apkUpdateStatusEl.innerHTML = `<span style="color:#34d399;font-weight:700;">🚀 Nova versão v${info.versionName} disponível (${info.source || "GitHub"})</span>`;
     }
     if (btnInstallApkUpdate) {
       btnInstallApkUpdate.style.display = "block";
       btnInstallApkUpdate.disabled = false;
-      btnInstallApkUpdate.textContent = `⚡ Instalar v${info.versionName} agora`;
+      btnInstallApkUpdate.textContent = info.needsApkUpdate
+        ? `🌐 Baixar APK v${info.versionName}`
+        : `⚡ Atualizar para v${info.versionName}`;
     }
     if (apkUpdateNotesEl) {
       if (info.notes && String(info.notes).trim()) {
@@ -5615,40 +5616,38 @@
       }
     }
     const prefs = readUpdatePrefs();
-    if (prefs.autoUpdate === false) {
-      showToast(`🚀 Nova versão v${info.versionName} disponível (${info.source || "GitHub"})! Abra "Sobre" para instalar.`);
+    if (info.needsApkUpdate || prefs.autoUpdate === false) {
+      showToast(`🚀 Nova versão v${info.versionName} disponível! Abra "Sobre" para atualizar.`);
     }
   };
 
   window.onNativeUpdateReady = function (versionName) {
+    otaReadyVersion = versionName;
     if (apkProgressWrap) apkProgressWrap.style.display = "none";
     if (apkUpdateStatusEl) {
-      apkUpdateStatusEl.innerHTML = `<span style="color:#34d399;font-weight:700;">✅ v${versionName} baixada em 2º plano — instala sozinha quando você sair do app.</span>`;
+      apkUpdateStatusEl.innerHTML = `<span style="color:#34d399;font-weight:700;">✅ v${versionName} baixada! Toque em "Aplicar agora" ou reabra o app.</span>`;
     }
-    showToast(`✅ v${versionName} baixada — instala sozinha ao sair do app.`);
+    if (btnInstallApkUpdate) {
+      btnInstallApkUpdate.style.display = "block";
+      btnInstallApkUpdate.disabled = false;
+      btnInstallApkUpdate.textContent = `⚡ Aplicar v${versionName} agora`;
+    }
+    showToast(`✅ v${versionName} pronta! Reabra o app ou toque em Sobre para aplicar.`);
   };
 
   window.onNativeUpdateProgress = function (pct) {
     if (apkProgressWrap) apkProgressWrap.style.display = "block";
     if (apkProgressBar) apkProgressBar.style.width = `${Math.min(100, Math.max(0, pct))}%`;
-    if (apkUpdateStatusEl) apkUpdateStatusEl.textContent = `📥 Baixando atualização... ${pct}%`;
+    if (apkUpdateStatusEl) apkUpdateStatusEl.textContent = `📥 Baixando atualização OTA... ${pct}%`;
   };
 
   window.onNativeUpdateStatus = function (ok, msg) {
+    if (apkProgressWrap) apkProgressWrap.style.display = "none";
     if (btnInstallApkUpdate) {
       btnInstallApkUpdate.disabled = false;
-      btnInstallApkUpdate.textContent = pendingApkUpdate ? `⚡ Instalar v${pendingApkUpdate.versionName} agora` : "⚡ Instalar agora";
-    }
-    if (msg === "PERMISSION_REQUIRED") {
-      if (updaterPermBanner) updaterPermBanner.style.display = "block";
-      if (apkUpdateStatusEl) {
-        apkUpdateStatusEl.innerHTML = `<span style="color:#fbbf24;">⚠️ Ative 'Permitir desta fonte' para o BusRadar (só 1 vez). Depois as atualizações instalam sozinhas.</span>`;
-      }
-      showToast("Ative 'Permitir desta fonte' para o BusRadar (só 1 vez).");
-      return;
+      btnInstallApkUpdate.textContent = pendingOtaUpdate ? `⚡ Atualizar para v${pendingOtaUpdate.versionName}` : "⚡ Atualizar agora";
     }
     if (ok) {
-      if (apkProgressBar) apkProgressBar.style.width = "100%";
       if (apkUpdateStatusEl) apkUpdateStatusEl.innerHTML = `<span style="color:#34d399;font-weight:700;">✅ ${msg || "Atualizado!"}</span>`;
       showToast(`✅ ${msg || "BusRadar atualizado!"}`);
     } else {
@@ -5660,7 +5659,7 @@
   window.onAppResume = function () {
     if (!hasNativeUpdater) return;
     renderUpdaterState();
-    if (Date.now() - lastUpdateCheckAt > 3600000) {
+    if (Date.now() - lastUpdateCheckAt > 1800000) {
       checkApkUpdates(false);
     }
   };
@@ -5677,12 +5676,7 @@
       chkAutoUpdate.addEventListener("change", () => {
         const val = chkAutoUpdate.checked ? "true" : "false";
         window.AndroidBridge.setUpdatePref("auto_update", val);
-        showToast(chkAutoUpdate.checked ? "⚡ Atualização automática em 2º plano ativada!" : "Atualização automática desativada.");
-      });
-    }
-    if (updaterLanInput) {
-      updaterLanInput.addEventListener("change", () => {
-        window.AndroidBridge.setUpdatePref("lan_url", updaterLanInput.value.trim());
+        showToast(chkAutoUpdate.checked ? "⚡ Atualização automática (OTA) ativada!" : "Atualização automática desativada.");
       });
     }
     if (updaterGhInput) {
@@ -5690,24 +5684,31 @@
         window.AndroidBridge.setUpdatePref("gh_repo", updaterGhInput.value.trim());
       });
     }
-    if (btnUpdaterPermFix) {
-      btnUpdaterPermFix.addEventListener("click", () => {
-        if (typeof window.AndroidBridge.openInstallPermissionSettings === "function") {
-          window.AndroidBridge.openInstallPermissionSettings();
-        }
-      });
-    }
     if (btnCheckApkUpdate) {
       btnCheckApkUpdate.addEventListener("click", () => checkApkUpdates(true));
     }
     if (btnInstallApkUpdate) {
       btnInstallApkUpdate.addEventListener("click", () => {
-        if (!pendingApkUpdate || !pendingApkUpdate.apkUrl) return;
-        btnInstallApkUpdate.disabled = true;
-        btnInstallApkUpdate.textContent = "⏳ Instalando... o app vai reiniciar";
-        if (apkProgressWrap) apkProgressWrap.style.display = "block";
-        if (apkProgressBar) apkProgressBar.style.width = "4%";
-        window.AndroidBridge.installUpdateNow(pendingApkUpdate.apkUrl);
+        if (otaReadyVersion && typeof window.AndroidBridge.reloadApp === "function") {
+          btnInstallApkUpdate.disabled = true;
+          btnInstallApkUpdate.textContent = "⏳ Aplicando...";
+          window.AndroidBridge.reloadApp();
+          return;
+        }
+        if (!pendingOtaUpdate) return;
+        if (pendingOtaUpdate.needsApkUpdate) {
+          if (typeof window.AndroidBridge.openExternalUrl === "function" && pendingOtaUpdate.releaseUrl) {
+            window.AndroidBridge.openExternalUrl(pendingOtaUpdate.releaseUrl);
+          }
+          return;
+        }
+        if (typeof window.AndroidBridge.applyOtaUpdate === "function") {
+          btnInstallApkUpdate.disabled = true;
+          btnInstallApkUpdate.textContent = "⏳ Atualizando...";
+          if (apkProgressWrap) apkProgressWrap.style.display = "block";
+          if (apkProgressBar) apkProgressBar.style.width = "10%";
+          window.AndroidBridge.applyOtaUpdate(JSON.stringify(pendingOtaUpdate), true);
+        }
       });
     }
     setTimeout(() => checkApkUpdates(false), 3000);

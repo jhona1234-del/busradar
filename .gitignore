@@ -5,6 +5,7 @@ build/
 *.apk.*
 META-INF/
 release_notes.md
+web-bundle.zip
 
 # Signing secrets (NUNCA subir a keystore ou senhas no repositório!)
 *.keystore

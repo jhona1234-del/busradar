@@ -76,5 +76,6 @@ jobs:
           body_path: release_notes.md
           files: |
             BusRadar.apk
+            web-bundle.zip
             version.json
           make_latest: true

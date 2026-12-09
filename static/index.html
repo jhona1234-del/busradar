@@ -7,7 +7,7 @@
   <title>BusRadar</title>
   
   <link rel="manifest" href="manifest.json">
-  <link rel="stylesheet" href="style.css?v=2.6.2" />
+  <link rel="stylesheet" href="style.css?v=2.7.0" />
 
   <!-- Global Diagnostic Logger & Fatal Error Handler -->
   <script>
@@ -357,7 +357,7 @@
           <img src="icon.png" style="width:38px;height:38px;border-radius:10px;" alt="Logo" />
           <div>
             <div style="font-size:1.05rem;font-weight:800;color:#fff;">BusRadar</div>
-            <div id="about-version-label" style="font-size:0.72rem;color:var(--accent-light);">Versão 2.6.2</div>
+            <div id="about-version-label" style="font-size:0.72rem;color:var(--accent-light);">Versão 2.7.0</div>
           </div>
         </div>
         <button id="btn-close-about" class="btn-modal-close">✕</button>
@@ -384,7 +384,7 @@
             <span style="font-size:1.8rem;">📥</span>
             <div>
               <div style="font-size:0.95rem;font-weight:800;color:#fff;">Baixar Aplicativo Android (.apk)</div>
-              <div style="font-size:0.72rem;color:rgba(255,255,255,0.9);font-weight:500;">Versão 2.6.2 Oficial • Instalar / Atualizar</div>
+              <div style="font-size:0.72rem;color:rgba(255,255,255,0.9);font-weight:500;">Versão 2.7.0 Oficial • Instalar / Atualizar</div>
             </div>
           </div>
           <span class="btn-download-badge">APK ⬇️</span>
@@ -405,25 +405,20 @@
           </div>
         </div>
 
-        <!-- Atualizador Nativo do APK (Rede Local / GitHub Releases) -->
+        <!-- Atualizador Instantâneo OTA (Web-Bundle via GitHub Releases, sem reinstalar APK) -->
         <div id="apk-updater-card" style="display:none;background:rgba(37,99,235,0.12);border:1px solid rgba(59,130,246,0.4);border-radius:12px;padding:12px;margin-bottom:14px;">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">
-            <span style="font-size:0.82rem;font-weight:800;color:#60a5fa;">🔄 Atualização do Aplicativo</span>
-            <span id="apk-current-version" style="font-size:0.68rem;color:#94a3b8;font-weight:700;">v2.6.1</span>
+            <span style="font-size:0.82rem;font-weight:800;color:#60a5fa;">⚡ Atualização Instantânea (OTA)</span>
+            <span id="apk-current-version" style="font-size:0.68rem;color:#94a3b8;font-weight:700;">v2.7.0</span>
           </div>
           <div id="apk-update-status" style="font-size:0.72rem;color:#e2e8f0;margin-bottom:8px;line-height:1.35;">
-            Busca novas versões na rede local e no GitHub Releases.
+            Busca novidades no GitHub e atualiza internamente em segundos, sem passar pelo instalador do Android.
           </div>
           <div id="apk-update-notes" style="display:none;white-space:pre-line;max-height:120px;overflow-y:auto;background:#0f172a;border:1px solid rgba(255,255,255,0.12);border-radius:8px;padding:8px;font-size:0.7rem;color:#cbd5e1;margin-bottom:8px;line-height:1.35;"></div>
-          <div id="updater-perm-banner" style="display:none;background:rgba(245,158,11,0.14);border:1px solid rgba(245,158,11,0.45);border-radius:8px;padding:8px;margin-bottom:8px;font-size:0.72rem;color:#fbbf24;line-height:1.35;">
-            <div style="margin-bottom:6px;">⚠️ Falta 1 passo (só uma vez): permita que o BusRadar instale atualizações.</div>
-            <button id="btn-updater-perm-fix" class="btn-small" style="background:#f59e0b;color:#111827;font-weight:800;padding:5px 10px;">Permitir agora</button>
-          </div>
           <div id="apk-update-progress-wrap" style="display:none;background:#0f172a;border-radius:6px;height:8px;overflow:hidden;margin-bottom:8px;">
             <div id="apk-update-progress-bar" style="width:0%;height:100%;background:linear-gradient(90deg,#2563eb,#10b981);transition:width 0.2s;"></div>
           </div>
           <div style="display:flex;flex-direction:column;gap:6px;margin-bottom:8px;">
-            <input id="updater-lan-url" type="text" placeholder="Servidor Rede (ex: http://192.168.100.179:8000)" style="background:#0f172a;color:#fff;border:1px solid rgba(255,255,255,0.15);border-radius:6px;padding:6px 8px;font-size:0.72rem;" />
             <input id="updater-gh-repo" type="text" placeholder="GitHub Releases (ex: jhona1234-del/busradar)" style="background:#0f172a;color:#fff;border:1px solid rgba(255,255,255,0.15);border-radius:6px;padding:6px 8px;font-size:0.72rem;" />
           </div>
           <div style="display:flex;gap:8px;">
@@ -446,9 +441,9 @@
           <label id="auto-update-setting-row" style="display:none;align-items:flex-start;gap:10px;cursor:pointer;margin:0;padding-top:10px;border-top:1px solid rgba(255,255,255,0.08);">
             <input type="checkbox" id="chk-auto-update" style="width:18px;height:18px;margin-top:2px;accent-color:#10b981;cursor:pointer;" />
             <div>
-              <b style="font-size:0.84rem;color:#34d399;display:block;">⚡ Atualizar automaticamente em 2º plano</b>
+              <b style="font-size:0.84rem;color:#34d399;display:block;">⚡ Atualizar automaticamente ao abrir (OTA)</b>
               <small style="display:block;color:var(--text-muted);font-size:0.7rem;margin-top:2px;line-height:1.3;">
-                Procura ao abrir e a cada ~6h; baixa sozinho e instala quando você sai do app.
+                Baixa novidades em segundos sem reinstalar APK e aplica automaticamente na próxima abertura.
               </small>
             </div>
           </label>
@@ -559,7 +554,7 @@
   <!-- Toast -->
   <div class="toast-notice" id="toast-notice"></div>
 
-  <script src="changelog.js?v=2.6.2"></script>
-  <script src="app.js?v=2.6.2"></script>
+  <script src="changelog.js?v=2.7.0"></script>
+  <script src="app.js?v=2.7.0"></script>
 </body>
 </html>

@@ -1,5 +1,14 @@
 [
   {
+    "version": "2.7.0",
+    "date": "Dez/2026",
+    "notes": [
+      "Casca Android completamente limpa (removidas permissões de instalação de APK e serviço em 2º plano que acionavam falso positivo no Google Play Protect).",
+      "Novo motor de Atualização Instantânea OTA (web-bundle.zip verificado por SHA-256): futuras versões baixam em segundos e aplicam internamente sem instalar APK.",
+      "WebView seguro servido via origem HTTPS local (sem permissões inseguras de file://) e suporte nativo a Notificações Android com vibração para os alertas de ônibus."
+    ]
+  },
+  {
     "version": "2.6.2",
     "date": "Dez/2026",
     "notes": [
