@@ -1445,8 +1445,6 @@
   const btnUseHomeAsDest = document.getElementById("btn-use-home-as-dest");
   const btnUseHomeAsOrig = document.getElementById("btn-use-home-as-orig");
 
-  const aboutBtnOpenTileCfg = document.getElementById("about-btn-open-tile-cfg");
-  const aboutBtnOpenLog = document.getElementById("about-btn-open-log");
   const aboutBtnSetHome = document.getElementById("about-btn-set-home");
   const aboutBtnOpenDev = document.getElementById("about-btn-open-dev");
 
@@ -1867,6 +1865,7 @@
     }
 
     setupDraggablePanel();
+    collapsePanel();
     renderFavoritesTab();
     initTrensurb();
     detectUserLocation();
@@ -3523,20 +3522,12 @@
         activeBusesCount.innerHTML = `🚌 <b>${veicArray.length} ônibus</b> (${activeRoutes.size} linhas traçadas)`;
         activeBusesCount.style.borderColor = "#38bdf8";
       } else if (veicArray.length > 0) {
-        const isSim = veicArray[0]._simulatedStops ? " (Simulação)" : "";
-        activeBusesCount.innerHTML = `🚌 <b>${veicArray.length} ônibus</b> ao redor${isSim}`;
+        activeBusesCount.innerHTML = `🚌 <b>${veicArray.length} ônibus</b> ao redor`;
         activeBusesCount.style.borderColor = "#10b981";
       } else {
         const hr = new Date().getHours();
         if (hr >= 23 || hr < 5) {
-          activeBusesCount.innerHTML = `🌙 Frota em recolhimento (Noturno) <button id="btn-night-sim" style="background:#2563eb;color:#fff;border:none;border-radius:10px;padding:2px 8px;font-size:0.68rem;cursor:pointer;margin-left:4px;font-weight:700;">Simular</button>`;
-          const btnNightSim = document.getElementById("btn-night-sim");
-          if (btnNightSim) {
-            btnNightSim.onclick = (e) => {
-              e.stopPropagation();
-              toggleSimulation(true);
-            };
-          }
+          activeBusesCount.innerHTML = `🌙 Frota em recolhimento (Noturno)`;
         } else {
           activeBusesCount.innerHTML = `🚌 0 ônibus ao redor`;
         }
@@ -3987,14 +3978,9 @@
     }
 
     try {
-      let stops = [];
-      if (veic._simulatedStops) {
-        stops = veic._simulatedStops;
-      } else {
-        const fallbackUrl = `${SIU_BASE}/buscarParadasPorItiComCoordenadas/${codIti}/0/retornoJSONPontosItinerario`;
-        const data = await smartFetch(fallbackUrl, true);
-        stops = data.paradas || [];
-      }
+      const fallbackUrl = `${SIU_BASE}/buscarParadasPorItiComCoordenadas/${codIti}/0/retornoJSONPontosItinerario`;
+      const data = await smartFetch(fallbackUrl, true);
+      const stops = data.paradas || [];
 
       if (!stops || stops.length === 0) {
         if (busStopsTimeline) {
@@ -4999,184 +4985,13 @@
     }
   };
 
-  // --- TRANSIT SIMULATION / DEMO MODE (Para testar ônibus em movimento a qualquer hora) ---
-  let isSimulationActive = false;
-  let simulationInterval = null;
-  const simulatedBuses = [
-    {
-      numVeicGestor: "5102",
-      descricao: "5102 - CENTRO / GUAJUVIRAS",
-      codIti: "5102",
-      vel: 34,
-      routePoints: [
-        { lat: -29.9195, lng: -51.1812 },
-        { lat: -29.9168, lng: -51.1760 },
-        { lat: -29.9142, lng: -51.1695 },
-        { lat: -29.9105, lng: -51.1620 },
-        { lat: -29.9070, lng: -51.1550 },
-        { lat: -29.9040, lng: -51.1470 }
-      ],
-      currentIdx: 0,
-      direction: 1,
-      _simulatedStops: [
-        { cod: "101", desc: "Terminal Centro - Victor Barreto", y: -29.9195, x: -51.1812 },
-        { cod: "102", desc: "Av. Victor Barreto - Estação Mathias", y: -29.9168, x: -51.1760 },
-        { cod: "103", desc: "Av. Getúlio Vargas - Praça do Avião", y: -29.9142, x: -51.1695 },
-        { cod: "104", desc: "Av. Santos Ferreira - Hospital", y: -29.9105, x: -51.1620 },
-        { cod: "105", desc: "Av. Santos Ferreira - Supermercado", y: -29.9070, x: -51.1550 },
-        { cod: "106", desc: "Terminal Guajuviras", y: -29.9040, x: -51.1470 }
-      ]
-    },
-    {
-      numVeicGestor: "5201",
-      descricao: "5201 - FÁTIMA / CENTRO",
-      codIti: "5201",
-      vel: 28,
-      routePoints: [
-        { lat: -29.9320, lng: -51.1920 },
-        { lat: -29.9280, lng: -51.1880 },
-        { lat: -29.9230, lng: -51.1840 },
-        { lat: -29.9190, lng: -51.1804 },
-        { lat: -29.9150, lng: -51.1770 }
-      ],
-      currentIdx: 0,
-      direction: 1,
-      _simulatedStops: [
-        { cod: "201", desc: "Terminal Bairro Fátima", y: -29.9320, x: -51.1920 },
-        { cod: "202", desc: "Rua Bartolomeu de Gusmão", y: -29.9280, x: -51.1880 },
-        { cod: "203", desc: "Av. Guilherme Schell - Estação Fátima", y: -29.9230, x: -51.1840 },
-        { cod: "204", desc: "Centro de Canoas - Estação Canoas", y: -29.9190, x: -51.1804 },
-        { cod: "205", desc: "Av. Victor Barreto - La Salle", y: -29.9150, x: -51.1770 }
-      ]
-    },
-    {
-      numVeicGestor: "5300",
-      descricao: "5300 - MATHIAS VELHO / HARMONIA",
-      codIti: "5300",
-      vel: 31,
-      routePoints: [
-        { lat: -29.9080, lng: -51.1950 },
-        { lat: -29.9120, lng: -51.1900 },
-        { lat: -29.9160, lng: -51.1850 },
-        { lat: -29.9190, lng: -51.1804 },
-        { lat: -29.9220, lng: -51.1750 }
-      ],
-      currentIdx: 2,
-      direction: 1,
-      _simulatedStops: [
-        { cod: "301", desc: "Av. Rio Grande do Sul - Harmonia", y: -29.9080, x: -51.1950 },
-        { cod: "302", desc: "Rua Florianópolis - Mathias Velho", y: -29.9120, x: -51.1900 },
-        { cod: "303", desc: "Av. Guilherme Schell - Viaduto", y: -29.9160, x: -51.1850 },
-        { cod: "304", desc: "Centro - Galeria Comercial", y: -29.9190, x: -51.1804 },
-        { cod: "305", desc: "Av. Getúlio Vargas - Carrefour", y: -29.9220, x: -51.1750 }
-      ]
-    },
-    {
-      numVeicGestor: "5404",
-      descricao: "5404 - BOQUEIRÃO / IGARA",
-      codIti: "5404",
-      vel: 38,
-      routePoints: [
-        { lat: -29.9190, lng: -51.1804 },
-        { lat: -29.9150, lng: -51.1680 },
-        { lat: -29.9100, lng: -51.1590 },
-        { lat: -29.9050, lng: -51.1500 },
-        { lat: -29.8990, lng: -51.1410 }
-      ],
-      currentIdx: 1,
-      direction: 1,
-      _simulatedStops: [
-        { cod: "401", desc: "Estação Canoas - Centro", y: -29.9190, x: -51.1804 },
-        { cod: "402", desc: "Av. Boqueirão - ParkShopping", y: -29.9150, x: -51.1680 },
-        { cod: "403", desc: "Av. Boqueirão - Ulbra", y: -29.9100, x: -51.1590 },
-        { cod: "404", desc: "Av. Açucena - Igara", y: -29.9050, x: -51.1500 },
-        { cod: "405", desc: "Terminal Boqueirão", y: -29.8990, x: -51.1410 }
-      ]
-    }
-  ];
-
-  function toggleSimulation(forceState) {
-    isSimulationActive = typeof forceState === "boolean" ? forceState : !isSimulationActive;
-    const btnDevDemo = document.getElementById("dev-btn-toggle-demo");
-
-    if (isSimulationActive) {
-      if (btnDevDemo) btnDevDemo.textContent = "Parar Simulação";
-      showToast("🚌 Modo Simulação Ativado! 4 ônibus em movimento.");
-      logMsg("Simulação de ônibus em tempo real ATIVADA.");
-      if (simulationInterval) clearInterval(simulationInterval);
-      simulationInterval = setInterval(stepSimulation, 2400);
-      stepSimulation();
-    } else {
-      if (btnDevDemo) btnDevDemo.textContent = "Simular Ônibus";
-      showToast("Modo Simulação desativado.");
-      logMsg("Simulação de ônibus DESATIVADA.");
-      if (simulationInterval) clearInterval(simulationInterval);
-      simulationInterval = null;
-      if (map) {
-        const c = map.getCenter();
-        fetchBusesAround(c.lat, c.lng);
-      }
-    }
-  }
-
-  function stepSimulation() {
-    if (!isSimulationActive) return;
-    const activeList = [];
-
-    simulatedBuses.forEach((b) => {
-      b.currentIdx += b.direction;
-      if (b.currentIdx >= b.routePoints.length - 1) {
-        b.direction = -1;
-      } else if (b.currentIdx <= 0) {
-        b.direction = 1;
-      }
-
-      const pt = b.routePoints[b.currentIdx];
-      const jitterLat = (Math.random() - 0.5) * 0.0003;
-      const jitterLng = (Math.random() - 0.5) * 0.0003;
-      const lat = (pt.lat + jitterLat).toFixed(6);
-      const long = (pt.lng + jitterLng).toFixed(6);
-
-      activeList.push(
-        enrichVehicleWithHeading(
-          {
-            numVeicGestor: b.numVeicGestor,
-            veic: b.numVeicGestor,
-            descricao: b.descricao,
-            codIti: b.codIti,
-            lat,
-            long,
-            vel: Math.round(b.vel + (Math.random() - 0.5) * 6),
-            _simulatedStops: b._simulatedStops
-          },
-          b.codIti
-        )
-      );
-    });
-
-    renderVehicles(activeList);
-
-    if (currentSelectedBus && currentSelectedBus.veic) {
-      const match = activeList.find((v) => v.numVeicGestor === currentSelectedBus.veic.numVeicGestor);
-      if (match) {
-        currentSelectedBus.veic = match;
-        if (busCardDesc) {
-          busCardDesc.textContent = `${match.descricao} • ⚡ ${match.vel} km/h (Simulado)`;
-        }
-      }
-    }
-  }
-
-  // --- DEVELOPER MODE & SOBRE O APP (1 Toque: Sobre/API/Logs | 5 Toques: Modo Dev) ---
+  // --- DEVELOPER MODE & LOGS (5 Toques no Logo) ---
   const appLogoArea = document.getElementById("app-logo-area");
   const devTelemetryBar = document.getElementById("dev-telemetry-bar");
   const devGpsInfo = document.getElementById("dev-gps-info");
-  const devNetInfo = document.getElementById("dev-net-info");
   const devTilesInfo = document.getElementById("dev-tiles-info");
-  const devBtnSwitchTile = document.getElementById("dev-btn-switch-tile");
-  const devBtnConfigTile = document.getElementById("dev-btn-config-tile");
-  const devBtnToggleDemo = document.getElementById("dev-btn-toggle-demo");
-  const devBtnCopyLog = document.getElementById("dev-btn-copy-log");
+  const devBtnOpenLog = document.getElementById("dev-btn-open-log");
+  const devBtnSaveLog = document.getElementById("dev-btn-save-log");
   const devBtnCloseDev = document.getElementById("dev-btn-close-dev");
 
   let appLogoTapCount = 0;
@@ -5188,6 +5003,18 @@
     devTelemetryBar.style.display = "flex";
   }
 
+  function updateDevTelemetryDisplay() {
+    if (!isDevModeActive || !devTelemetryBar) return;
+    if (devGpsInfo) {
+      devGpsInfo.textContent = userCoords
+        ? `GPS: ${userCoords.lat.toFixed(4)}, ${userCoords.lng.toFixed(4)}`
+        : "GPS: Aguardando...";
+    }
+    if (devTilesInfo && map) {
+      devTilesInfo.textContent = `🔍 Zoom: ${map.getZoom()} (OpenStreetMap)`;
+    }
+  }
+
   function setDevMode(active) {
     isDevModeActive = active;
     try {
@@ -5196,6 +5023,7 @@
     if (devTelemetryBar) {
       devTelemetryBar.style.display = active ? "flex" : "none";
     }
+    if (active) updateDevTelemetryDisplay();
     showToast(active ? "🚀 Modo Desenvolvedor ATIVADO!" : "Modo Desenvolvedor desativado.");
     logMsg("Modo Desenvolvedor " + (active ? "Ativado" : "Desativado"));
   }
@@ -5215,11 +5043,10 @@
         clearTimeout(appLogoSingleTapTimer);
         setDevMode(!isDevModeActive);
       } else if (appLogoTapCount === 1) {
-        // 1 clique: abre o Sobre / Informações (com botões de Mapa/API, Logs, Casa e Modo Dev)
         appLogoSingleTapTimer = setTimeout(() => {
           if (appLogoTapCount === 1) {
             appLogoTapCount = 0;
-            if (aboutModal) aboutModal.style.display = "flex";
+            if (typeof openAboutModal === "function") openAboutModal();
           }
         }, 320);
       } else if (appLogoTapCount === 3 || appLogoTapCount === 4) {
@@ -5234,100 +5061,116 @@
     });
   }
 
-  // Developer Mode Telemetry Update Loop
-  setInterval(() => {
-    if (!isDevModeActive || !devTelemetryBar) return;
-    if (devGpsInfo) {
-      devGpsInfo.textContent = userCoords
-        ? `GPS: ${userCoords.lat.toFixed(4)}, ${userCoords.lng.toFixed(4)}`
-        : "GPS: Aguardando...";
-    }
-    if (devNetInfo) {
-      devNetInfo.textContent = window.AndroidBridge ? "REDE: Nativo (Java Worker)" : "REDE: Web (Fetch/JSONP)";
-    }
-    if (devTilesInfo && map) {
-      devTilesInfo.textContent = `TILES: ${map.getTileTierName()} (Z${map.getZoom()})`;
-    }
-  }, 1000);
+  // Atualiza telemetria (GPS + Zoom) no Modo Desenvolvedor
+  setInterval(updateDevTelemetryDisplay, 900);
 
-  // Switch Tile Provider in Developer Mode (Ciclagem por todos os 7 Tiers)
-  if (devBtnSwitchTile) {
-    devBtnSwitchTile.addEventListener("click", () => {
-      if (map) {
-        const nextTier = (map.tileTier % 7) + 1;
-        map.setTileTier(nextTier);
-        if (devTilesInfo) devTilesInfo.textContent = `TILES: ${map.getTileTierName()} (Z${map.getZoom()})`;
-        showToast(`✓ Mapa fixado: ${map.getTileTierName()}`);
+  // Abrir Logs apenas pelo Modo Desenvolvedor
+  if (devBtnOpenLog) {
+    devBtnOpenLog.addEventListener("click", () => {
+      if (debugLogDrawer) {
+        debugLogDrawer.classList.toggle("open");
+        if (debugLogDrawer.classList.contains("open") && window.AndroidBridge && window.AndroidBridge.getLogFilePath) {
+          try {
+            const p = window.AndroidBridge.getLogFilePath();
+            logMsg("Arquivo local de log: " + p);
+          } catch (e) {}
+        }
       }
     });
   }
 
-  // Toggle Transit Simulation in Developer Mode
-  if (devBtnToggleDemo) {
-    devBtnToggleDemo.addEventListener("click", () => {
-      toggleSimulation();
-    });
-  }
+  // Salvar .log escolhendo o local (SAF no Android / File System Access API ou download na Web)
+  window.onNativeLogSaved = function (ok) {
+    showToast(ok ? "💾 Arquivo .log salvo com sucesso!" : "⚠️ Não foi possível salvar o .log.");
+  };
 
-  // Copy Full Log in Developer Mode
-  if (devBtnCopyLog) {
-    devBtnCopyLog.addEventListener("click", () => {
+  if (devBtnSaveLog) {
+    devBtnSaveLog.addEventListener("click", async () => {
       const allText = (window.appLogs || []).join("\n");
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(allText).then(() => {
-          showToast("📋 Log copiado para a Área de Transferência!");
-        });
-      } else {
-        const ta = document.createElement("textarea");
-        ta.value = allText;
-        document.body.appendChild(ta);
-        ta.select();
-        document.execCommand("copy");
-        document.body.removeChild(ta);
-        showToast("📋 Log copiado!");
+      if (!allText) {
+        showToast("Ainda não há linhas de log registradas.");
+        return;
       }
+
+      if (window.AndroidBridge && typeof window.AndroidBridge.saveLogWithPicker === "function") {
+        window.AndroidBridge.saveLogWithPicker(allText);
+        return;
+      }
+
+      const now = new Date();
+      const pad = (n) => String(n).padStart(2, "0");
+      const fileName = `BusRadar_${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}.log`;
+
+      if (typeof window.showSaveFilePicker === "function") {
+        try {
+          const handle = await window.showSaveFilePicker({
+            suggestedName: fileName,
+            types: [{ description: "Log do BusRadar", accept: { "text/plain": [".log", ".txt"] } }]
+          });
+          const writable = await handle.createWritable();
+          await writable.write(allText);
+          await writable.close();
+          showToast("💾 Arquivo .log salvo no local escolhido!");
+          return;
+        } catch (err) {
+          if (err && err.name === "AbortError") return;
+        }
+      }
+
+      const blob = new Blob([allText], { type: "text/plain;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast("💾 Download do arquivo .log iniciado!");
     });
   }
 
-  // --- CONFIGURAÇÕES (TRENSURB) MODAL ---
-  const tileConfigModal = document.getElementById("tile-config-modal");
-  const btnCloseTileConfig = document.getElementById("btn-close-tile-config");
-  const btnCancelTileConfig = document.getElementById("btn-cancel-tile-config");
-  const btnSaveTileConfig = document.getElementById("btn-save-tile-config");
+  // --- PREFERÊNCIAS DIRETAS NO SOBRE (Trensurb & Shizuku) ---
+  const chkShowTrensurbAbout = document.getElementById("chk-show-trensurb");
+  if (chkShowTrensurbAbout) {
+    chkShowTrensurbAbout.checked = showTrensurb;
+    chkShowTrensurbAbout.addEventListener("change", () => {
+      setTrensurbEnabled(chkShowTrensurbAbout.checked);
+      showToast(`🚆 Trensurb ${chkShowTrensurbAbout.checked ? "ativado" : "ocultado"} no mapa.`);
+    });
+  }
 
-  function openTileConfigModal() {
-    if (!tileConfigModal) return;
-    const chkShowTrensurb = document.getElementById("chk-show-trensurb");
-    if (chkShowTrensurb) {
-      chkShowTrensurb.checked = showTrensurb;
+  // --- NOVIDADES & HISTÓRICO DE VERSÕES ---
+  const VERSION_HISTORY = [
+    {
+      version: "2.6.0",
+      date: "Dez/2026",
+      highlights: [
+        "Suporte à instalação silenciosa em 2º plano via Shizuku (estilo Morphe), com ativação/desativação direta em Sobre e fallback nativo PackageInstaller.",
+        "Atualizações automáticas pela Rede Local e GitHub Releases em paralelo.",
+        "Até 10 paradas laranjas sempre próximas ao centro da tela (sem tags azuis poluentes), ordenadas por chegada com traçado e tempo do próximo ônibus ao tocar na linha.",
+        "Destaque e atenuação inteligente de ônibus em foco + memória contínua de frota e traçados discretos nas ruas.",
+        "Abertura direta no GPS com painel minimizado, remoção do modo simulação noturno, configurações simplificadas em Sobre e exportação do arquivo .log escolhendo o local."
+      ]
     }
-    tileConfigModal.style.display = "flex";
-  }
+  ];
 
-  function closeTileConfigModal() {
-    if (tileConfigModal) tileConfigModal.style.display = "none";
+  function renderChangelogHistory() {
+    const el = document.getElementById("about-changelog-list");
+    if (!el) return;
+    el.innerHTML = VERSION_HISTORY.map((item, idx) => `
+      <div style="background:rgba(255,255,255,0.04);border:1px solid ${idx === 0 ? "rgba(59,130,246,0.4)" : "rgba(255,255,255,0.08)"};border-radius:10px;padding:10px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:5px;">
+          <span style="font-size:0.8rem;font-weight:800;color:${idx === 0 ? "#60a5fa" : "#e2e8f0"};">v${item.version} ${idx === 0 ? "• Atual" : ""}</span>
+          <span style="font-size:0.68rem;color:var(--text-muted);">${item.date}</span>
+        </div>
+        <ul style="margin:0;padding-left:16px;display:flex;flex-direction:column;gap:4px;font-size:0.72rem;color:#cbd5e1;line-height:1.35;">
+          ${item.highlights.map((h) => `<li>${h}</li>`).join("")}
+        </ul>
+      </div>
+    `).join("");
   }
-
-  if (devBtnConfigTile) {
-    devBtnConfigTile.addEventListener("click", openTileConfigModal);
-  }
-  if (btnCloseTileConfig) {
-    btnCloseTileConfig.addEventListener("click", closeTileConfigModal);
-  }
-  if (btnCancelTileConfig) {
-    btnCancelTileConfig.addEventListener("click", closeTileConfigModal);
-  }
-
-  if (btnSaveTileConfig) {
-    btnSaveTileConfig.addEventListener("click", () => {
-      const chkShowTrensurb = document.getElementById("chk-show-trensurb");
-      if (chkShowTrensurb) {
-        setTrensurbEnabled(chkShowTrensurb.checked);
-        showToast(`✓ Configuração salva: Trensurb ${chkShowTrensurb.checked ? "Ativado" : "Desativado"}`);
-      }
-      closeTileConfigModal();
-    });
-  }
+  renderChangelogHistory();
 
   // --- PROXIMITY ALARM & AUDIO CHIME (Avisa quando o ônibus estiver chegando) ---
   let activeBusAlarm = null;
@@ -5466,7 +5309,7 @@
     }
   }
 
-  // --- AUTO-UPDATER NATIVO MORPHE-STYLE (PackageInstaller + LAN / GitHub Releases) ---
+  // --- AUTO-UPDATER NATIVO (Shizuku Silent + PackageInstaller • Rede Local / GitHub Releases) ---
   const apkUpdaterCard = document.getElementById("apk-updater-card");
   const apkCurrentVerEl = document.getElementById("apk-current-version");
   const apkUpdateStatusEl = document.getElementById("apk-update-status");
@@ -5477,7 +5320,96 @@
   const btnCheckApkUpdate = document.getElementById("btn-check-apk-update");
   const btnInstallApkUpdate = document.getElementById("btn-install-apk-update");
 
+  const shizukuSettingRow = document.getElementById("shizuku-setting-row");
+  const chkUseShizuku = document.getElementById("chk-use-shizuku");
+  const shizukuSettingHint = document.getElementById("shizuku-setting-hint");
+  const shizukuPromptModal = document.getElementById("shizuku-prompt-modal");
+  const btnShizukuYes = document.getElementById("btn-shizuku-confirm-yes");
+  const btnShizukuNo = document.getElementById("btn-shizuku-confirm-no");
+
   let pendingApkUpdate = null;
+  let pendingUpdateAfterShizukuPerm = null;
+
+  function getShizukuPref() {
+    return localStorage.getItem("busradar_shizuku_mode") || "unset"; // "unset" | "enabled" | "disabled"
+  }
+
+  function setShizukuPref(mode) {
+    localStorage.setItem("busradar_shizuku_mode", mode);
+    syncShizukuSettingUI();
+  }
+
+  function syncShizukuSettingUI() {
+    if (!window.AndroidBridge || !shizukuSettingRow) return;
+    shizukuSettingRow.style.display = "flex";
+    const pref = getShizukuPref();
+    const avail = typeof window.AndroidBridge.isShizukuAvailable === "function" && window.AndroidBridge.isShizukuAvailable();
+    const hasPerm = typeof window.AndroidBridge.hasShizukuPermission === "function" && window.AndroidBridge.hasShizukuPermission();
+
+    if (chkUseShizuku) {
+      chkUseShizuku.checked = (pref === "enabled");
+    }
+    if (shizukuSettingHint) {
+      if (!avail) {
+        shizukuSettingHint.textContent = "Shizuku não está ativo agora. Inicie o serviço Shizuku no celular para instalar sem perguntas.";
+      } else if (pref === "enabled" && hasPerm) {
+        shizukuSettingHint.textContent = "✓ Ativo e autorizado: atualizações instalam em 2º plano sem perguntas.";
+      } else if (pref === "enabled") {
+        shizukuSettingHint.textContent = "Ativado (aguardando autorização única no Shizuku).";
+      } else {
+        shizukuSettingHint.textContent = "Desativado (usando instalador padrão). Ative para atualizar sem perguntas.";
+      }
+    }
+  }
+
+  window.onNativeShizukuReady = function () {
+    syncShizukuSettingUI();
+  };
+
+  window.onNativeShizukuPermission = function (granted) {
+    if (granted) {
+      setShizukuPref("enabled");
+      showToast("⚡ Shizuku autorizado! Atualizações agora rodam em 2º plano.");
+      if (pendingUpdateAfterShizukuPerm) {
+        const url = pendingUpdateAfterShizukuPerm;
+        pendingUpdateAfterShizukuPerm = null;
+        startApkDownloadInstall(url, true);
+      }
+    } else {
+      setShizukuPref("disabled");
+      showToast("⚠️ Permissão do Shizuku negada. Usando instalador padrão.");
+      if (pendingUpdateAfterShizukuPerm) {
+        const url = pendingUpdateAfterShizukuPerm;
+        pendingUpdateAfterShizukuPerm = null;
+        startApkDownloadInstall(url, false);
+      }
+    }
+  };
+
+  if (chkUseShizuku) {
+    chkUseShizuku.addEventListener("change", () => {
+      if (!window.AndroidBridge) return;
+      if (chkUseShizuku.checked) {
+        const avail = typeof window.AndroidBridge.isShizukuAvailable === "function" && window.AndroidBridge.isShizukuAvailable();
+        if (!avail) {
+          chkUseShizuku.checked = false;
+          setShizukuPref("disabled");
+          showToast("⚠️ Inicie o Shizuku no celular primeiro para ativar o modo silencioso.");
+          return;
+        }
+        const hasPerm = typeof window.AndroidBridge.hasShizukuPermission === "function" && window.AndroidBridge.hasShizukuPermission();
+        if (hasPerm) {
+          setShizukuPref("enabled");
+          showToast("⚡ Instalação silenciosa via Shizuku ativada!");
+        } else if (typeof window.AndroidBridge.requestShizukuPermission === "function") {
+          window.AndroidBridge.requestShizukuPermission();
+        }
+      } else {
+        setShizukuPref("disabled");
+        showToast("Shizuku desativado para atualizações.");
+      }
+    });
+  }
 
   function compareSemverStr(a, b) {
     const pa = String(a || "0").replace(/^v/i, "").split(".").map((n) => parseInt(n, 10) || 0);
@@ -5490,6 +5422,61 @@
       if (va < vb) return -1;
     }
     return 0;
+  }
+
+  function startApkDownloadInstall(apkUrl, preferShizuku) {
+    if (!window.AndroidBridge || typeof window.AndroidBridge.downloadAndInstallUpdate !== "function") return;
+    if (btnInstallApkUpdate) {
+      btnInstallApkUpdate.disabled = true;
+      btnInstallApkUpdate.textContent = preferShizuku ? "⚡ Instalando em 2º plano..." : "⏳ Baixando...";
+    }
+    if (apkProgressWrap) apkProgressWrap.style.display = "block";
+    if (apkProgressBar) apkProgressBar.style.width = "4%";
+    window.AndroidBridge.downloadAndInstallUpdate(apkUrl, Boolean(preferShizuku));
+  }
+
+  function triggerApkUpdateInstall(apkUrl) {
+    if (!apkUrl || !window.AndroidBridge) return;
+    const pref = getShizukuPref();
+    const shizukuAvail = typeof window.AndroidBridge.isShizukuAvailable === "function" && window.AndroidBridge.isShizukuAvailable();
+    const shizukuPerm = typeof window.AndroidBridge.hasShizukuPermission === "function" && window.AndroidBridge.hasShizukuPermission();
+
+    // Na primeira vez, se o Shizuku estiver disponível, pergunta ao usuário se quer usar esse modo
+    if (pref === "unset" && shizukuAvail && shizukuPromptModal) {
+      shizukuPromptModal.style.display = "flex";
+      if (btnShizukuYes) {
+        btnShizukuYes.onclick = () => {
+          shizukuPromptModal.style.display = "none";
+          if (shizukuPerm) {
+            setShizukuPref("enabled");
+            startApkDownloadInstall(apkUrl, true);
+          } else {
+            pendingUpdateAfterShizukuPerm = apkUrl;
+            window.AndroidBridge.requestShizukuPermission();
+          }
+        };
+      }
+      if (btnShizukuNo) {
+        btnShizukuNo.onclick = () => {
+          shizukuPromptModal.style.display = "none";
+          setShizukuPref("disabled");
+          startApkDownloadInstall(apkUrl, false);
+        };
+      }
+      return;
+    }
+
+    if (pref === "enabled" && shizukuAvail) {
+      if (shizukuPerm) {
+        startApkDownloadInstall(apkUrl, true);
+      } else {
+        pendingUpdateAfterShizukuPerm = apkUrl;
+        window.AndroidBridge.requestShizukuPermission();
+      }
+      return;
+    }
+
+    startApkDownloadInstall(apkUrl, false);
   }
 
   async function checkApkUpdates(silent = true) {
@@ -5519,7 +5506,7 @@
               versionCode: lanData.versionCode,
               versionName: lanData.versionName || String(lanData.versionCode),
               apkUrl: `${lanBase}${lanData.apkUrl || "/BusRadar.apk"}`,
-              source: "Servidor Wi-Fi"
+              source: "Rede Local"
             });
           }
         }
@@ -5569,7 +5556,13 @@
         btnInstallApkUpdate.style.display = "block";
         btnInstallApkUpdate.textContent = `⚡ Atualizar p/ v${pendingApkUpdate.versionName}`;
       }
-      if (silent) {
+      // Se Shizuku já estiver ativado e autorizado, instala silenciosamente em 2º plano igual Morphe!
+      const pref = getShizukuPref();
+      const hasShizukuReady = pref === "enabled" && typeof window.AndroidBridge.hasShizukuPermission === "function" && window.AndroidBridge.hasShizukuPermission();
+      if (silent && hasShizukuReady) {
+        showToast(`⚡ Baixando e instalando v${pendingApkUpdate.versionName} em 2º plano via Shizuku...`);
+        startApkDownloadInstall(pendingApkUpdate.apkUrl, true);
+      } else if (silent) {
         showToast(`🚀 Atualização v${pendingApkUpdate.versionName} disponível (${pendingApkUpdate.source})! Abra "Sobre" para instalar.`);
       }
     } else {
@@ -5602,7 +5595,7 @@
     if (ok) {
       if (apkProgressBar) apkProgressBar.style.width = "100%";
       if (apkUpdateStatusEl) apkUpdateStatusEl.innerHTML = `<span style="color:#34d399;font-weight:700;">✅ ${msg || "Atualizado!"}</span>`;
-      showToast("✅ BusRadar atualizado!");
+      showToast(`✅ ${msg || "BusRadar atualizado!"}`);
     } else {
       if (apkUpdateStatusEl) apkUpdateStatusEl.innerHTML = `<span style="color:#f87171;">⚠️ ${msg || "Falha ao atualizar"}</span>`;
       showToast(`⚠️ ${msg || "Falha ao atualizar"}`);
@@ -5611,6 +5604,7 @@
 
   if (window.AndroidBridge && typeof window.AndroidBridge.downloadAndInstallUpdate === "function" && apkUpdaterCard) {
     apkUpdaterCard.style.display = "block";
+    syncShizukuSettingUI();
     const curVer = window.AndroidBridge.getAppVersionName();
     const curCode = window.AndroidBridge.getAppVersionCode();
     if (apkCurrentVerEl) apkCurrentVerEl.textContent = `v${curVer} (Build ${curCode})`;
@@ -5632,21 +5626,22 @@
     if (btnInstallApkUpdate) {
       btnInstallApkUpdate.addEventListener("click", () => {
         if (!pendingApkUpdate || !pendingApkUpdate.apkUrl) return;
-        btnInstallApkUpdate.disabled = true;
-        btnInstallApkUpdate.textContent = "⏳ Baixando...";
-        if (apkProgressWrap) apkProgressWrap.style.display = "block";
-        if (apkProgressBar) apkProgressBar.style.width = "4%";
-        window.AndroidBridge.downloadAndInstallUpdate(pendingApkUpdate.apkUrl);
+        triggerApkUpdateInstall(pendingApkUpdate.apkUrl);
       });
     }
     setTimeout(() => checkApkUpdates(true), 4500);
   }
 
+  function openAboutModal() {
+    if (!aboutModal) return;
+    if (chkShowTrensurbAbout) chkShowTrensurbAbout.checked = showTrensurb;
+    syncShizukuSettingUI();
+    aboutModal.style.display = "flex";
+    refreshAdbStatus();
+  }
+
   if (btnAbout && aboutModal) {
-    btnAbout.addEventListener("click", () => {
-      aboutModal.style.display = "flex";
-      refreshAdbStatus();
-    });
+    btnAbout.addEventListener("click", openAboutModal);
   }
 
   if (btnCloseAbout && aboutModal) {
@@ -5661,30 +5656,6 @@
     });
   }
 
-  // Quick Action Buttons inside About Modal (Abertos com 1 toque no ícone do app)
-  if (aboutBtnOpenTileCfg) {
-    aboutBtnOpenTileCfg.addEventListener("click", () => {
-      if (aboutModal) aboutModal.style.display = "none";
-      openTileConfigModal();
-    });
-  }
-
-  if (aboutBtnOpenLog) {
-    aboutBtnOpenLog.addEventListener("click", () => {
-      if (aboutModal) aboutModal.style.display = "none";
-      if (debugLogDrawer) {
-        debugLogDrawer.classList.add("open");
-        if (window.AndroidBridge && window.AndroidBridge.getLogFilePath) {
-          try {
-            const p = window.AndroidBridge.getLogFilePath();
-            logMsg("Caminho do Log no celular: " + p);
-            showToast("📋 Log gravado em: " + p);
-          } catch (e) {}
-        }
-      }
-    });
-  }
-
   if (aboutBtnSetHome) {
     aboutBtnSetHome.addEventListener("click", () => {
       if (aboutModal) aboutModal.style.display = "none";
@@ -5696,19 +5667,6 @@
     aboutBtnOpenDev.addEventListener("click", () => {
       if (aboutModal) aboutModal.style.display = "none";
       setDevMode(!isDevModeActive);
-    });
-  }
-
-  // --- Diagnostic Log Drawer Wiring ---
-  if (btnToggleLog && debugLogDrawer) {
-    btnToggleLog.addEventListener("click", () => {
-      debugLogDrawer.classList.toggle("open");
-      if (debugLogDrawer.classList.contains("open") && window.AndroidBridge && window.AndroidBridge.getLogFilePath) {
-        try {
-          const path = window.AndroidBridge.getLogFilePath();
-          logMsg("Caminho do Log no celular: " + path);
-        } catch (e) {}
-      }
     });
   }
 
@@ -5756,15 +5714,13 @@
 
   // Auto-refresh moving buses every 10 seconds (Apenas coordenadas de ônibus, sem piscar e sem recalcular rotas pesadas)
   setInterval(() => {
-    if (!isSimulationActive) {
-      if (map) {
-        const center = map.getCenter();
-        fetchBusesAround(center.lat, center.lng);
-      }
-      // Atualiza frota em tempo real de todas as rotas ativas
-      for (const iti of activeRoutes.keys()) {
-        fetchBusesForIti(iti);
-      }
+    if (map) {
+      const center = map.getCenter();
+      fetchBusesAround(center.lat, center.lng);
+    }
+    // Atualiza frota em tempo real de todas as rotas ativas
+    for (const iti of activeRoutes.keys()) {
+      fetchBusesForIti(iti);
     }
   }, 10000);
 

@@ -5,8 +5,8 @@ import shutil
 import subprocess
 import sys
 
-VERSION_CODE = 34
-VERSION_NAME = "2.5.9"
+VERSION_CODE = 35
+VERSION_NAME = "2.6.0"
 
 WORKSPACE = os.path.dirname(os.path.abspath(__file__))
 IS_WIN = os.name == "nt"
@@ -25,6 +25,13 @@ D8 = os.path.join(BUILD_TOOLS_DIR, f"d8{BAT}")
 ZIPALIGN = os.path.join(BUILD_TOOLS_DIR, f"zipalign{EXE}")
 APKSIGNER = os.path.join(BUILD_TOOLS_DIR, f"apksigner{BAT}")
 PLATFORM_JAR = os.path.join(SDK_DIR, "platforms", "android-34", "android.jar")
+
+SHIZUKU_DIR = os.path.join(WORKSPACE, "third_party", "shizuku")
+SHIZUKU_JARS = [
+    os.path.join(SHIZUKU_DIR, f"shizuku-{mod}.jar")
+    for mod in ["api", "provider", "aidl", "shared"]
+    if os.path.exists(os.path.join(SHIZUKU_DIR, f"shizuku-{mod}.jar"))
+]
 
 BUILD_DIR = os.path.join(WORKSPACE, "build")
 SRC_DIR = os.path.join(BUILD_DIR, "src")
@@ -98,7 +105,7 @@ net_sec_config = """<?xml version="1.0" encoding="utf-8"?>
 with open(os.path.join(RES_DIR, "xml", "network_security_config.xml"), "w", encoding="utf-8") as f:
     f.write(net_sec_config)
 
-# 3. AndroidManifest.xml (Android 8.0+ até Android 17 + Self-Updater PackageInstaller)
+# 3. AndroidManifest.xml (Android 8.0+ até Android 17 + Self-Updater PackageInstaller + Shizuku)
 manifest_content = f"""<?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.busradar"
@@ -115,6 +122,11 @@ manifest_content = f"""<?xml version="1.0" encoding="utf-8"?>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
+    <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
+
+    <queries>
+        <package android:name="moe.shizuku.privileged.api" />
+    </queries>
 
     <application
         android:label="BusRadar"
@@ -139,6 +151,16 @@ manifest_content = f"""<?xml version="1.0" encoding="utf-8"?>
         <receiver
             android:name=".InstallReceiver"
             android:exported="false" />
+        <provider
+            android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="com.busradar.shizuku"
+            android:multiprocess="false"
+            android:enabled="true"
+            android:exported="true"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+        <meta-data
+            android:name="moe.shizuku.client.V3_SUPPORT"
+            android:value="true" />
     </application>
 </manifest>"""
 
@@ -202,6 +224,8 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.os.IBinder;
+import android.os.ParcelFileDescriptor;
 import android.provider.Settings;
 import android.util.Base64;
 import android.util.Log;
@@ -216,7 +240,12 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
+import moe.shizuku.server.IRemoteProcess;
+import moe.shizuku.server.IShizukuService;
+import rikka.shizuku.Shizuku;
+
 import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -238,8 +267,44 @@ public class MainActivity extends Activity implements LocationListener {
     private LocationManager locationManager;
     private final ExecutorService executor = Executors.newFixedThreadPool(4);
     private static final int PERM_CODE = 100;
+    private static final int SAVE_LOG_REQ = 202;
+    private static final int SHIZUKU_PERM_REQ = 303;
     private File appLogFile = null;
     private File docLogFile = null;
+    private String pendingLogToSave = null;
+
+    private final Shizuku.OnBinderReceivedListener shizukuBinderListener = new Shizuku.OnBinderReceivedListener() {
+        @Override
+        public void onBinderReceived() {
+            log("SHIZUKU", "Shizuku binder conectado!");
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    if (webView != null) {
+                        webView.evaluateJavascript("if (window.onNativeShizukuReady) { window.onNativeShizukuReady(); }", null);
+                    }
+                }
+            });
+        }
+    };
+
+    private final Shizuku.OnRequestPermissionResultListener shizukuPermListener = new Shizuku.OnRequestPermissionResultListener() {
+        @Override
+        public void onRequestPermissionResult(int requestCode, int grantResult) {
+            if (requestCode == SHIZUKU_PERM_REQ) {
+                final boolean granted = (grantResult == PackageManager.PERMISSION_GRANTED);
+                log("SHIZUKU", "Permissao Shizuku: " + (granted ? "CONCEDIDA" : "NEGADA"));
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (webView != null) {
+                            webView.evaluateJavascript("if (window.onNativeShizukuPermission) { window.onNativeShizukuPermission(" + granted + "); }", null);
+                        }
+                    }
+                });
+            }
+        }
+    };
 
     public static void notifyUpdateResult(final boolean ok, final String message) {
         final MainActivity act = currentInstance;
@@ -285,6 +350,13 @@ public class MainActivity extends Activity implements LocationListener {
         super.onCreate(savedInstanceState);
         currentInstance = this;
         requestWindowFeature(Window.FEATURE_NO_TITLE);
+
+        try {
+            Shizuku.addBinderReceivedListenerSticky(shizukuBinderListener);
+            Shizuku.addRequestPermissionResultListener(shizukuPermListener);
+        } catch (Throwable t) {
+            log("SHIZUKU", "Aviso init Shizuku: " + t.getMessage());
+        }
 
         try {
             File extDir = getExternalFilesDir(null);
@@ -382,10 +454,57 @@ public class MainActivity extends Activity implements LocationListener {
 
     @Override
     protected void onDestroy() {
+        try {
+            Shizuku.removeBinderReceivedListener(shizukuBinderListener);
+            Shizuku.removeRequestPermissionResultListener(shizukuPermListener);
+        } catch (Throwable ignored) {}
         if (currentInstance == this) {
             currentInstance = null;
         }
         super.onDestroy();
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == SAVE_LOG_REQ && resultCode == RESULT_OK && data != null && data.getData() != null) {
+            final Uri uri = data.getData();
+            final String txt = pendingLogToSave != null ? pendingLogToSave : "";
+            pendingLogToSave = null;
+            executor.submit(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        OutputStream os = getContentResolver().openOutputStream(uri);
+                        if (os != null) {
+                            os.write(txt.getBytes("UTF-8"));
+                            os.flush();
+                            os.close();
+                            log("LOG", "Arquivo .log salvo em local selecionado pelo usuario.");
+                            runOnUiThread(new Runnable() {
+                                @Override
+                                public void run() {
+                                    if (webView != null) {
+                                        webView.evaluateJavascript("if (window.onNativeLogSaved) { window.onNativeLogSaved(true); }", null);
+                                    }
+                                }
+                            });
+                            return;
+                        }
+                    } catch (Exception e) {
+                        log("LOG_ERR", "Erro ao gravar .log: " + e.getMessage());
+                    }
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (webView != null) {
+                                webView.evaluateJavascript("if (window.onNativeLogSaved) { window.onNativeLogSaved(false); }", null);
+                            }
+                        }
+                    });
+                }
+            });
+        }
     }
 
     @Override
@@ -477,6 +596,65 @@ public class MainActivity extends Activity implements LocationListener {
         }
     }
 
+    private boolean installViaShizuku(File apkFile) {
+        try {
+            if (!Shizuku.pingBinder()) {
+                log("SHIZUKU", "Shizuku binder offline.");
+                return false;
+            }
+            if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
+                log("SHIZUKU", "Sem permissao Shizuku.");
+                return false;
+            }
+            IBinder binder = Shizuku.getBinder();
+            if (binder == null) return false;
+            IShizukuService service = IShizukuService.Stub.asInterface(binder);
+            if (service == null) return false;
+
+            log("SHIZUKU", "Instalando em 2o plano via Shizuku (" + apkFile.length() + " bytes)...");
+            String[] cmd = new String[]{"pm", "install", "-r", "-d", "-S", String.valueOf(apkFile.length())};
+            IRemoteProcess proc = service.newProcess(cmd, null, null);
+            ParcelFileDescriptor outPfd = proc.getOutputStream();
+            OutputStream os = new ParcelFileDescriptor.AutoCloseOutputStream(outPfd);
+            FileInputStream fis = new FileInputStream(apkFile);
+            byte[] buf = new byte[16384];
+            int n;
+            while ((n = fis.read(buf)) > 0) {
+                os.write(buf, 0, n);
+            }
+            os.flush();
+            fis.close();
+            os.close();
+
+            ByteArrayOutputStream outBuf = new ByteArrayOutputStream();
+            InputStream pis = new ParcelFileDescriptor.AutoCloseInputStream(proc.getInputStream());
+            while ((n = pis.read(buf)) > 0) {
+                outBuf.write(buf, 0, n);
+            }
+            pis.close();
+
+            ByteArrayOutputStream errBuf = new ByteArrayOutputStream();
+            InputStream pes = new ParcelFileDescriptor.AutoCloseInputStream(proc.getErrorStream());
+            while ((n = pes.read(buf)) > 0) {
+                errBuf.write(buf, 0, n);
+            }
+            pes.close();
+
+            int code = proc.waitFor();
+            String stdout = outBuf.toString("UTF-8").trim();
+            String stderr = errBuf.toString("UTF-8").trim();
+            log("SHIZUKU", "pm install exit=" + code + " out=" + stdout + " err=" + stderr);
+
+            if (code == 0 || stdout.toLowerCase(Locale.US).contains("success")) {
+                notifyUpdateResult(true, "Atualizado em 2o plano via Shizuku!");
+                return true;
+            }
+        } catch (Throwable t) {
+            log("SHIZUKU_ERR", "Falha no installViaShizuku: " + t.getMessage());
+        }
+        return false;
+    }
+
     public class AndroidBridge {
         @JavascriptInterface
         public int getAppVersionCode() {
@@ -486,6 +664,77 @@ public class MainActivity extends Activity implements LocationListener {
         @JavascriptInterface
         public String getAppVersionName() {
             return "__VERSION_NAME__";
+        }
+
+        @JavascriptInterface
+        public boolean isShizukuInstalled() {
+            try {
+                if (Shizuku.pingBinder()) return true;
+                getPackageManager().getPackageInfo("moe.shizuku.privileged.api", 0);
+                return true;
+            } catch (Throwable ignored) {
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public boolean isShizukuAvailable() {
+            try {
+                return Shizuku.pingBinder();
+            } catch (Throwable ignored) {
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public boolean hasShizukuPermission() {
+            try {
+                return Shizuku.pingBinder() && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED;
+            } catch (Throwable ignored) {
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public void requestShizukuPermission() {
+            try {
+                if (Shizuku.pingBinder()) {
+                    if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) {
+                        runOnUiThread(new Runnable() {
+                            @Override
+                            public void run() {
+                                if (webView != null) {
+                                    webView.evaluateJavascript("if (window.onNativeShizukuPermission) { window.onNativeShizukuPermission(true); }", null);
+                                }
+                            }
+                        });
+                    } else {
+                        Shizuku.requestPermission(SHIZUKU_PERM_REQ);
+                    }
+                }
+            } catch (Throwable t) {
+                log("SHIZUKU_ERR", "Erro requestShizukuPermission: " + t.getMessage());
+            }
+        }
+
+        @JavascriptInterface
+        public void saveLogWithPicker(final String logText) {
+            pendingLogToSave = logText != null ? logText : "";
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        String dateTag = new SimpleDateFormat("yyyy-MM-dd_HHmm", Locale.US).format(new Date());
+                        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                        intent.addCategory(Intent.CATEGORY_OPENABLE);
+                        intent.setType("text/plain");
+                        intent.putExtra(Intent.EXTRA_TITLE, "BusRadar_" + dateTag + ".log");
+                        startActivityForResult(intent, SAVE_LOG_REQ);
+                    } catch (Exception e) {
+                        log("LOG_ERR", "Erro ao abrir seletor de log: " + e.getMessage());
+                    }
+                }
+            });
         }
 
         @JavascriptInterface
@@ -510,10 +759,20 @@ public class MainActivity extends Activity implements LocationListener {
 
         @JavascriptInterface
         public void downloadAndInstallUpdate(final String apkUrl) {
+            downloadAndInstallUpdate(apkUrl, false);
+        }
+
+        @JavascriptInterface
+        public void downloadAndInstallUpdate(final String apkUrl, final boolean preferShizuku) {
             executor.submit(new Runnable() {
                 @Override
                 public void run() {
-                    if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
+                    boolean canShizukuNow = false;
+                    try {
+                        canShizukuNow = preferShizuku && Shizuku.pingBinder() && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED;
+                    } catch (Throwable ignored) {}
+
+                    if (!canShizukuNow && Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
                         openInstallPermissionSettings();
                         notifyUpdateResult(false, "PERMISSION_REQUIRED");
                         return;
@@ -580,6 +839,17 @@ public class MainActivity extends Activity implements LocationListener {
 
                         if (!apkFile.exists() || apkFile.length() < 50000) {
                             notifyUpdateResult(false, "Arquivo APK baixado invalido ou incompleto.");
+                            return;
+                        }
+
+                        // Tenta primeiro via Shizuku (2o plano sem prompts) se habilitado e permitido
+                        if (preferShizuku && installViaShizuku(apkFile)) {
+                            return;
+                        }
+
+                        if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
+                            openInstallPermissionSettings();
+                            notifyUpdateResult(false, "PERMISSION_REQUIRED");
                             return;
                         }
 
@@ -719,7 +989,7 @@ cmd_aapt2_link = [
 subprocess.run(cmd_aapt2_link, check=True, stdout=subprocess.DEVNULL)
 print("[3/7] Recursos e assets vinculados (AAPT2)")
 
-# 6. Javac
+# 6. Javac (inclui JARs do Shizuku)
 r_java = os.path.join(GEN_DIR, "com", "busradar", "R.java")
 sources = [
     os.path.join(pkg_dir, "MainActivity.java"),
@@ -734,19 +1004,21 @@ cmd_javac = [
     "-source", "1.8",
     "-target", "1.8",
     "-bootclasspath", PLATFORM_JAR,
-    "-d", OBJ_DIR
-] + sources
+]
+if SHIZUKU_JARS:
+    cmd_javac += ["-classpath", os.pathsep.join(SHIZUKU_JARS)]
+cmd_javac += ["-d", OBJ_DIR] + sources
 subprocess.run(cmd_javac, check=True, stdout=subprocess.DEVNULL)
-print("[4/7] Código Java compilado (Javac)")
+print("[4/7] Código Java compilado (Javac + Shizuku API)")
 
-# 7. D8 Dexing
+# 7. D8 Dexing (inclui classes compiladas + Shizuku JARs com min-api 26)
 class_files = []
 for root, _, files in os.walk(OBJ_DIR):
     for fl in files:
         if fl.endswith(".class"):
             class_files.append(os.path.join(root, fl))
 
-cmd_d8 = [D8, "--lib", PLATFORM_JAR, "--output", BUILD_DIR] + class_files
+cmd_d8 = [D8, "--min-api", "26", "--lib", PLATFORM_JAR, "--output", BUILD_DIR] + class_files + SHIZUKU_JARS
 subprocess.run(cmd_d8, shell=IS_WIN, check=True, stdout=subprocess.DEVNULL)
 
 subprocess.run([AAPT, "add", unaligned_apk, "classes.dex"], cwd=BUILD_DIR, check=True, stdout=subprocess.DEVNULL)
@@ -775,7 +1047,6 @@ keystore_path = os.path.join(WORKSPACE, "release.keystore")
 if not ks_alias or not ks_pass:
     if os.path.exists(keystore_path):
         raise RuntimeError("KEYSTORE_ALIAS e KEYSTORE_PASS são obrigatórios para assinar com release.keystore existente.")
-    # Fallback efêmero apenas para testes locais sem release.keystore
     ks_alias = "busradardev"
     ks_pass = "devtemp1234"
     key_pass = "devtemp1234"
