@@ -2095,7 +2095,6 @@
         triggerDataRefresh();
       }
       showToast("📍 Centralizado no seu GPS");
-      expandPanel();
     };
 
     // Map click during location picking
@@ -3972,7 +3971,9 @@
     if (map && typeof map.setSelectedStop === "function") {
       map.setSelectedStop(stop.cod);
     }
-    switchTab("tab-stop");
+    switchTab("tab-stop", false);
+    const shortStopTitle = stop.desc ? stop.desc.split("-")[0].trim() : `Parada ${stop.cod}`;
+    updateMinimizedPill(`🚏 ${shortStopTitle} • toque para detalhes`);
 
     if (stopDetailsEmpty) stopDetailsEmpty.style.display = "none";
     if (stopDetailsContent) stopDetailsContent.style.display = "block";
@@ -4175,8 +4176,8 @@
       }
     }
 
-    switchTab("tab-bus");
-    expandPanel();
+    switchTab("tab-bus", false);
+    updateMinimizedPill(`🚌 ${veic.descricao || `Ônibus ${veic.numVeicGestor || veic.veic || ""}`} • toque p/ detalhes`);
 
     if (busDetailsEmpty) busDetailsEmpty.style.display = "none";
     if (busDetailsContent) busDetailsContent.style.display = "block";
@@ -4194,8 +4195,8 @@
     updateFavLineButton();
 
     if (btnAlarmBus) {
-      const busId = veic.numVeicGestor || veic.veic || "";
-      const isAlarmed = activeBusAlarm && activeBusAlarm.busId === busId;
+      const busId = String(veic.numVeicGestor || veic.veic || "");
+      const isAlarmed = activeTripAlarm && activeTripAlarm.type === "bus" && String(activeTripAlarm.busId) === busId;
       btnAlarmBus.classList.toggle("active", isAlarmed);
       btnAlarmBus.textContent = isAlarmed ? "🔕 Alarme Ligado" : "🔔 Avisar";
     }
@@ -4284,18 +4285,6 @@
         const distStr = cumDistMeters >= 1000 ? `${(cumDistMeters / 1000).toFixed(1)} km` : `${Math.round(cumDistMeters)}m`;
         const isNext = idx === 0;
 
-        if (isNext && activeBusAlarm && !activeBusAlarm.triggered && activeBusAlarm.busId === (veic.numVeicGestor || veic.veic)) {
-          if (etaMins <= 3) {
-            activeBusAlarm.triggered = true;
-            playProximityChime();
-            const alertMsg = `Ônibus ${activeBusAlarm.busId} se aproximando! Chegada em ~${etaMins} min!`;
-            showToast(`🔔 ALARME: ${alertMsg}`);
-            if (window.AndroidBridge && typeof window.AndroidBridge.showNotification === "function") {
-              window.AndroidBridge.showNotification(4101, "🚌 Ônibus chegando!", alertMsg);
-            }
-          }
-        }
-
         const cleanStopName = (s.desc ? s.desc.split("-")[0].trim() : `Parada ${s.cod}`).replace(/'/g, "");
         const isAlightTarget = activeTripAlarm && activeTripAlarm.type === "alighting" && String(activeTripAlarm.stopCod) === String(s.cod);
         timelineHtml += `
@@ -4362,6 +4351,12 @@
     }, 260);
   }
 
+  function updateMinimizedPill(text) {
+    const pill = document.getElementById("panel-min-pill");
+    if (!pill) return;
+    pill.innerHTML = `<span>▲</span> <span>${text}</span>`;
+  }
+
   function collapsePanel() {
     if (!mainPanel || window.innerWidth >= 768) return;
     mainPanel.style.height = "48px";
@@ -4382,7 +4377,7 @@
     }
   }
 
-  function switchTab(tabId) {
+  function switchTab(tabId, shouldExpand = false) {
     document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
     document.querySelectorAll(".tab-content").forEach((c) => c.classList.remove("active"));
 
@@ -4395,12 +4390,14 @@
       renderFavoritesTab();
     }
 
-    expandPanel();
+    if (shouldExpand) {
+      expandPanel();
+    }
   }
 
   document.querySelectorAll(".tab-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
-      switchTab(btn.dataset.tab);
+      switchTab(btn.dataset.tab, true);
     });
   });
 
@@ -4763,18 +4760,12 @@
       };
 
       badge.onclick = () => {
-        expandPanel();
+        if (map && r.points && r.points.length > 0) {
+          map.fitBounds(r.points, 35);
+        }
       };
 
       activeRoutesChips.appendChild(badge);
-    });
-  }
-
-  if (activeRoutesTray) {
-    activeRoutesTray.addEventListener("click", (e) => {
-      if (!e.target.closest(".route-pill-remove") && !e.target.closest(".btn-clear-routes")) {
-        expandPanel();
-      }
     });
   }
 
@@ -4976,8 +4967,8 @@
   }
 
   function selectTrensurbStation(st) {
-    switchTab("tab-stop");
-    expandPanel();
+    switchTab("tab-stop", false);
+    updateMinimizedPill(`🚈 Estação ${st.name} • toque para horários`);
 
     if (stopDetailsEmpty) stopDetailsEmpty.style.display = "none";
     if (stopDetailsContent) stopDetailsContent.style.display = "block";
@@ -5077,8 +5068,8 @@
   }
 
   function selectTrain(tr) {
-    switchTab("tab-bus");
-    expandPanel();
+    switchTab("tab-bus", false);
+    updateMinimizedPill(`🚆 Trem ${tr.trainId} (${tr.direction}) • toque p/ detalhes`);
 
     if (busDetailsEmpty) busDetailsEmpty.style.display = "none";
     if (busDetailsContent) busDetailsContent.style.display = "block";
@@ -5432,8 +5423,36 @@
   }
   renderChangelogHistory();
 
-  // --- PROXIMITY ALARM & AUDIO CHIME (Avisa quando o ônibus estiver chegando) ---
-  let activeBusAlarm = null;
+  // --- PROXIMITY ALARM & AUDIO CHIME (Avisa quando o ônibus estiver chegando até você/parada) ---
+  const ALARM_THRESHOLDS = [1, 2, 3, 5];
+
+  function getAlarmThresholdMins() {
+    try {
+      const saved = parseInt(localStorage.getItem("busradar_alarm_mins") || "2", 10);
+      return ALARM_THRESHOLDS.includes(saved) ? saved : 2;
+    } catch (e) {
+      return 2;
+    }
+  }
+
+  function setAlarmThresholdMins(mins) {
+    const val = ALARM_THRESHOLDS.includes(mins) ? mins : 2;
+    try { localStorage.setItem("busradar_alarm_mins", String(val)); } catch (e) {}
+    if (activeTripAlarm && (activeTripAlarm.type === "boarding" || activeTripAlarm.type === "bus")) {
+      activeTripAlarm.thresholdMins = val;
+      activeTripAlarm.triggered = false;
+      renderActiveAlarmBanner();
+      checkActiveTripAlarm();
+    }
+    return val;
+  }
+
+  function cycleAlarmThresholdMins() {
+    const cur = getAlarmThresholdMins();
+    const idx = ALARM_THRESHOLDS.indexOf(cur);
+    const next = ALARM_THRESHOLDS[(idx + 1) % ALARM_THRESHOLDS.length];
+    return setAlarmThresholdMins(next);
+  }
 
   function playProximityChime() {
     try {
@@ -5468,26 +5487,45 @@
         showToast("Selecione um ônibus primeiro.");
         return;
       }
-      const busId = currentSelectedBus.veic.numVeicGestor || currentSelectedBus.veic.veic || "selecionado";
-      if (activeBusAlarm && activeBusAlarm.busId === busId) {
-        activeBusAlarm = null;
+      const veic = currentSelectedBus.veic;
+      const busId = String(veic.numVeicGestor || veic.veic || "selecionado");
+      if (activeTripAlarm && activeTripAlarm.type === "bus" && String(activeTripAlarm.busId) === busId) {
+        activeTripAlarm = null;
         btnAlarmBus.classList.remove("active");
         btnAlarmBus.textContent = "🔔 Avisar";
+        renderActiveAlarmBanner();
         showToast("Alarme de proximidade desativado.");
-      } else {
-        activeBusAlarm = {
-          busId,
-          codIti: currentSelectedBus.codIti,
-          triggered: false
-        };
-        if (window.AndroidBridge && typeof window.AndroidBridge.hasNotificationPermission === "function" && !window.AndroidBridge.hasNotificationPermission()) {
-          window.AndroidBridge.requestNotificationPermission();
-        }
-        btnAlarmBus.classList.add("active");
-        btnAlarmBus.textContent = "🔕 Alarme Ligado";
-        playProximityChime();
-        showToast(`🔔 Alarme Ativado! Você será avisado quando o ônibus ${busId} estiver a 3 min.`);
+        return;
       }
+
+      const stopTarget = currentSelectedStop && (currentSelectedStop.y || currentSelectedStop.lat) ? currentSelectedStop : null;
+      const targetLat = stopTarget ? parseFloat(stopTarget.y !== undefined ? stopTarget.y : stopTarget.lat) : (userCoords ? userCoords.lat : CANOAS_CENTRO.lat);
+      const targetLng = stopTarget ? parseFloat(stopTarget.x !== undefined ? stopTarget.x : stopTarget.lng) : (userCoords ? userCoords.lng : CANOAS_CENTRO.lng);
+      const targetLabel = stopTarget
+        ? (stopTarget.desc || `Parada ${stopTarget.cod}`).split("-")[0].trim()
+        : "sua posição GPS";
+
+      const thresholdMins = getAlarmThresholdMins();
+      ensureNativeNotifPerm();
+      activeTripAlarm = {
+        type: "bus",
+        busId,
+        codIti: currentSelectedBus.codIti,
+        lineCode: currentSelectedBus.lineCode || normLineCode(veic.descricao || veic.sgLin || ""),
+        targetLat,
+        targetLng,
+        targetLabel,
+        label: `Ônibus ${busId} ➔ ${targetLabel}`,
+        thresholdMins,
+        statusText: "calculando distância...",
+        triggered: false
+      };
+      btnAlarmBus.classList.add("active");
+      btnAlarmBus.textContent = "🔕 Alarme Ligado";
+      renderActiveAlarmBanner();
+      playProximityChime();
+      showToast(`🔔 Alarme ativado! Aviso quando faltar ≤${thresholdMins} min até ${targetLabel}.`);
+      checkActiveTripAlarm();
     });
   }
 
@@ -6061,14 +6099,47 @@
     }
   }
 
-  // --- LUPA DE BUSCA RÁPIDA NO TOPO ---
+  // --- ACESSO RÁPIDO & LUPA NO TOPO (Salvos, Ônibus ao vivo, Linhas SIU e Endereços) ---
   const btnQuickSearch = document.getElementById("btn-quick-search");
+  const btnMapQuickSaved = document.getElementById("btn-map-quick-saved");
   const quickSearchModal = document.getElementById("quick-search-modal");
   const btnCloseQuickSearch = document.getElementById("btn-close-quick-search");
   const quickSearchInput = document.getElementById("quick-search-input");
   const btnQuickSearchAddr = document.getElementById("btn-quick-search-addr");
   const quickSearchStatus = document.getElementById("quick-search-status");
   const quickSearchResults = document.getElementById("quick-search-results");
+  const quickSearchTabsWrap = document.getElementById("quick-search-tabs");
+  let quickSearchActiveTab = "saved";
+
+  function jumpToBusOnMap(v) {
+    if (!v) return;
+    if (quickSearchModal) quickSearchModal.style.display = "none";
+    const lat = parseFloat(v.lat);
+    const lng = parseFloat(v.long !== undefined ? v.long : v.lng);
+    if (map && !isNaN(lat) && !isNaN(lng)) {
+      map.setView(lat, lng, 16);
+    }
+    selectBus(v, v.codIti);
+  }
+
+  function findLiveBusForLine(lineCode) {
+    const clean = normLineCode(lineCode);
+    if (!clean) return null;
+    const ref = userCoords || (map ? map.getCenter() : CANOAS_CENTRO);
+    let best = null;
+    let bestDist = Infinity;
+    for (const v of persistentVehicleStore.values()) {
+      const vCode = normLineCode((v.descricao || v.sgLin || "").split(/[\s-]/)[0]);
+      if (vCode === clean || String(v.descricao || "").toUpperCase().includes(clean)) {
+        const d = calcDistanceMeters(ref.lat, ref.lng, v.lat, v.long);
+        if (d < bestDist) {
+          bestDist = d;
+          best = v;
+        }
+      }
+    }
+    return best;
+  }
 
   async function traceLineFromSearch(lineObj) {
     if (quickSearchModal) quickSearchModal.style.display = "none";
@@ -6077,87 +6148,297 @@
     const iti = await resolveItineraryForStopLine(clean, lineObj.cod, null, null);
     if (iti) {
       await window.toggleRoute(iti, clean, lineObj.nom || "", false);
-      switchTab("tab-bus");
+      switchTab("tab-bus", false);
+      updateMinimizedPill(`🚌 Linha ${clean} traçada • toque p/ detalhes`);
     } else {
       showToast(`Linha ${clean} sem traçado GPS ativo agora. Abrindo horários...`);
       openLineScheduleModal(lineObj.cod || clean, lineObj.nom || "");
     }
   }
 
+  function appendQuickSectionLabel(text) {
+    const lbl = document.createElement("div");
+    lbl.className = "quick-search-section-label";
+    lbl.textContent = text;
+    quickSearchResults.appendChild(lbl);
+  }
+
+  function appendSavedStopQuickRow(s) {
+    const row = document.createElement("div");
+    row.className = "quick-search-item";
+    const shortDesc = (s.desc || `Parada ${s.cod}`).split("-")[0].trim();
+    row.innerHTML = `
+      <div style="min-width:0;flex:1;">
+        <div style="font-size:0.84rem;font-weight:800;color:#fff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">⭐ ${shortDesc}</div>
+        <div style="font-size:0.68rem;color:var(--text-muted);">Parada salva • Cód: ${s.cod}</div>
+      </div>
+      <div style="display:flex;gap:5px;flex-shrink:0;">
+        <button class="btn-small qs-go-stop" style="background:#2563eb;color:#fff;font-weight:700;">📍 Ver no mapa</button>
+      </div>
+    `;
+    row.querySelector(".qs-go-stop").onclick = () => {
+      if (quickSearchModal) quickSearchModal.style.display = "none";
+      const sLat = parseFloat(s.y !== undefined ? s.y : s.lat);
+      const sLng = parseFloat(s.x !== undefined ? s.x : s.lng);
+      if (map && !isNaN(sLat) && !isNaN(sLng)) {
+        map.setView(sLat, sLng, 16);
+      }
+      selectStop(s, false);
+    };
+    quickSearchResults.appendChild(row);
+  }
+
+  function appendSavedLineQuickRow(l) {
+    const row = document.createElement("div");
+    row.className = "quick-search-item";
+    const liveBus = findLiveBusForLine(l.code);
+    const isTracked = l.codIti && activeRoutes.has(parseInt(l.codIti, 10));
+    row.innerHTML = `
+      <div style="min-width:0;flex:1;">
+        <div style="font-size:0.84rem;font-weight:800;color:#fff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">⭐ ${l.code} - ${l.name || ""}</div>
+        <div style="font-size:0.68rem;color:var(--text-muted);">${liveBus ? `🚌 Ônibus ${liveBus.numVeicGestor || ""} em circulação` : "Linha salva"}</div>
+      </div>
+      <div style="display:flex;gap:4px;flex-shrink:0;">
+        ${liveBus ? `<button class="btn-small qs-find-bus" style="background:#f59e0b;color:#111827;font-weight:800;">🚌 Achar</button>` : ""}
+        <button class="btn-small qs-sched" style="background:rgba(59,130,246,0.2);color:#93c5fd;">🕒</button>
+        ${l.codIti ? `<button class="btn-small qs-trace ${isTracked ? "active" : ""}" style="background:#10b981;color:#fff;font-weight:700;">${isTracked ? "✕" : "🛣️ Traçar"}</button>` : ""}
+      </div>
+    `;
+    const findBtn = row.querySelector(".qs-find-bus");
+    if (findBtn && liveBus) findBtn.onclick = () => jumpToBusOnMap(liveBus);
+    row.querySelector(".qs-sched").onclick = () => openLineScheduleModal(l.code, l.name || "");
+    const traceBtn = row.querySelector(".qs-trace");
+    if (traceBtn && l.codIti) {
+      traceBtn.onclick = async () => {
+        if (quickSearchModal) quickSearchModal.style.display = "none";
+        await window.toggleRoute(l.codIti, l.code, l.name || "", false);
+      };
+    }
+    quickSearchResults.appendChild(row);
+  }
+
+  function appendLiveBusQuickRow(v, distMeters) {
+    const row = document.createElement("div");
+    row.className = "quick-search-item";
+    const code = normLineCode((v.descricao || v.sgLin || "").split(/[\s-]/)[0]) || v.codIti || "";
+    const distLabel = distMeters < 1000 ? `${Math.round(distMeters)}m` : `${(distMeters / 1000).toFixed(1)} km`;
+    row.innerHTML = `
+      <div style="min-width:0;flex:1;">
+        <div style="font-size:0.84rem;font-weight:800;color:#fff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">🚌 ${v.descricao || `Linha ${code}`}</div>
+        <div style="font-size:0.68rem;color:var(--text-muted);display:flex;align-items:center;gap:6px;margin-top:2px;">
+          <span>Pref: <b>${v.numVeicGestor || v.veic || "--"}</b> • ${distLabel}</span>
+          ${getVehicleSignalBadgeHtml(v)}
+        </div>
+      </div>
+      <button class="btn-small qs-bus-go" style="background:#2563eb;color:#fff;font-weight:700;">📍 Achar</button>
+    `;
+    row.querySelector(".qs-bus-go").onclick = () => jumpToBusOnMap(v);
+    quickSearchResults.appendChild(row);
+  }
+
+  function appendSiuLineQuickRow(l) {
+    const clean = normLineCode(l.sgl || l.cod);
+    const liveBus = findLiveBusForLine(clean);
+    const row = document.createElement("div");
+    row.className = "quick-search-item";
+    row.innerHTML = `
+      <div style="min-width:0;flex:1;">
+        <div style="font-size:0.84rem;font-weight:800;color:#fff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">🚌 ${clean}</div>
+        <div style="font-size:0.7rem;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${l.nom || ""}</div>
+      </div>
+      <div style="display:flex;gap:4px;flex-shrink:0;">
+        ${liveBus ? `<button class="btn-small qs-btn-findbus" style="background:#f59e0b;color:#111827;font-weight:800;" title="Ir para ônibus ao vivo">🚌</button>` : ""}
+        <button class="btn-small qs-btn-sched" style="background:rgba(59,130,246,0.2);border-color:#3b82f6;color:#93c5fd;">🕒</button>
+        <button class="btn-small qs-btn-trace" style="background:#10b981;color:#fff;font-weight:700;">🛣️ Traçar</button>
+      </div>
+    `;
+    const findBtn = row.querySelector(".qs-btn-findbus");
+    if (findBtn && liveBus) findBtn.onclick = () => jumpToBusOnMap(liveBus);
+    row.querySelector(".qs-btn-sched").onclick = () => openLineScheduleModal(l.cod || clean, l.nom || "");
+    row.querySelector(".qs-btn-trace").onclick = () => traceLineFromSearch(l);
+    quickSearchResults.appendChild(row);
+  }
+
   async function renderQuickSearchLines(query) {
     if (!quickSearchResults) return;
-    const q = String(query || "").trim().toUpperCase();
-    const cat = await loadSiuLinesCatalog();
-    if (!q) {
-      const favs = getFavorites().lines || [];
-      if (quickSearchStatus) quickSearchStatus.textContent = `${cat.length} linhas carregadas. Digite o número (ex: 5103) ou nome da linha.`;
-      if (favs.length > 0) {
-        quickSearchResults.innerHTML = favs.map((l) => `
-          <div class="quick-search-item">
-            <div style="min-width:0;flex:1;">
-              <div style="font-size:0.84rem;font-weight:800;color:#fff;">⭐ ${l.code} - ${l.name || ""}</div>
-              <div style="font-size:0.68rem;color:var(--text-muted);">Linha salva</div>
-            </div>
-            <div style="display:flex;gap:5px;">
-              <button class="btn-small" style="background:rgba(59,130,246,0.2);color:#93c5fd;" onclick="window.openLineSchedule('${l.code}', '${(l.name || "").replace(/'/g, "")}')">🕒</button>
-              ${l.codIti ? `<button class="btn-small" style="background:#10b981;color:#fff;" onclick="document.getElementById('quick-search-modal').style.display='none'; window.toggleRoute(${l.codIti}, '${l.code}', '${(l.name || "").replace(/'/g, "")}')">🛣️ Traçar</button>` : ""}
-            </div>
-          </div>
-        `).join("");
-      } else {
-        quickSearchResults.innerHTML = "";
+    const rawQ = String(query || "").trim();
+    const q = rawQ.toUpperCase();
+    const qNorm = normLineCode(q);
+    const favs = getFavorites();
+    const presets = getCommutePresets();
+    const refCoords = userCoords || (map ? map.getCenter() : CANOAS_CENTRO);
+
+    quickSearchResults.innerHTML = "";
+
+    // Busca unificada quando usuário digita texto (Paradas salvas + Linhas salvas + Ônibus ao vivo + Catálogo SIU)
+    if (q) {
+      const cat = await loadSiuLinesCatalog();
+      const matchedStops = (favs.stops || []).filter((s) =>
+        String(s.desc || "").toUpperCase().includes(q) || String(s.cod || "").includes(q)
+      );
+      const matchedFavLines = (favs.lines || []).filter((l) =>
+        normLineCode(l.code).includes(qNorm) || String(l.name || "").toUpperCase().includes(q)
+      );
+      const matchedBuses = [...persistentVehicleStore.values()]
+        .filter((v) => {
+          const pref = String(v.numVeicGestor || v.veic || "").toUpperCase();
+          const desc = String(v.descricao || v.sgLin || "").toUpperCase();
+          return pref.includes(q) || desc.includes(q) || (qNorm && normLineCode(desc).includes(qNorm));
+        })
+        .map((v) => ({ v, d: calcDistanceMeters(refCoords.lat, refCoords.lng, v.lat, v.long) }))
+        .sort((a, b) => a.d - b.d)
+        .slice(0, 8);
+
+      const scoredSiu = [];
+      for (const l of cat) {
+        const cod = normLineCode(l.cod);
+        const sgl = normLineCode(l.sgl);
+        const nom = String(l.nom || "").toUpperCase();
+        let score = 0;
+        if (cod === qNorm || sgl === qNorm) score = 100;
+        else if (cod.startsWith(qNorm) || sgl.startsWith(qNorm)) score = 70;
+        else if (cod.includes(qNorm) || sgl.includes(qNorm)) score = 45;
+        else if (nom.includes(q)) score = 30;
+        if (score > 0) {
+          if (String(l.codcid) === "12") score += 15;
+          scoredSiu.push({ l, score });
+        }
+      }
+      scoredSiu.sort((a, b) => b.score - a.score);
+      const topSiu = scoredSiu.slice(0, 14);
+
+      if (matchedStops.length > 0) {
+        appendQuickSectionLabel("⭐ Paradas Salvas");
+        matchedStops.forEach(appendSavedStopQuickRow);
+      }
+      if (matchedFavLines.length > 0) {
+        appendQuickSectionLabel("⭐ Linhas Salvas");
+        matchedFavLines.forEach(appendSavedLineQuickRow);
+      }
+      if (matchedBuses.length > 0) {
+        appendQuickSectionLabel("🚌 Ônibus em Circulação");
+        matchedBuses.forEach(({ v, d }) => appendLiveBusQuickRow(v, d));
+      }
+      if (topSiu.length > 0) {
+        appendQuickSectionLabel("📋 Todas as Linhas SIU");
+        topSiu.forEach(({ l }) => appendSiuLineQuickRow(l));
+      }
+
+      const totalHits = matchedStops.length + matchedFavLines.length + matchedBuses.length + topSiu.length;
+      if (quickSearchStatus) {
+        quickSearchStatus.textContent = totalHits > 0
+          ? `${totalHits} resultado(s) encontrados — toque para ir direto no mapa`
+          : `Nada encontrado para "${rawQ}". Toque em "📍 Rua" para buscar endereço.`;
       }
       return;
     }
 
-    const qNorm = normLineCode(q);
-    const scored = [];
-    for (const l of cat) {
-      const cod = normLineCode(l.cod);
-      const sgl = normLineCode(l.sgl);
-      const nom = String(l.nom || "").toUpperCase();
-      let score = 0;
-      if (cod === qNorm || sgl === qNorm) score = 100;
-      else if (cod.startsWith(qNorm) || sgl.startsWith(qNorm)) score = 70;
-      else if (cod.includes(qNorm) || sgl.includes(qNorm)) score = 45;
-      else if (nom.includes(q)) score = 30;
-      if (score > 0) {
-        if (String(l.codcid) === "12") score += 15; // Prioridade Canoas
-        scored.push({ l, score });
+    // Sem filtro de texto: renderiza a aba selecionada (⭐ Salvos | 🚌 Ônibus | 📋 Linhas)
+    if (quickSearchActiveTab === "saved") {
+      const stopCount = (favs.stops || []).length;
+      const lineCount = (favs.lines || []).length;
+      const hasCommute = (presets.home && presets.home.stopCod) || (presets.work && presets.work.stopCod);
+
+      if (quickSearchStatus) {
+        quickSearchStatus.textContent = (stopCount + lineCount > 0 || hasCommute)
+          ? "Toque em qualquer item salvo para localizar ou traçar sem abrir o painel."
+          : "Nenhuma parada ou linha salva ainda. Toque em uma parada ou ônibus e escolha ⭐ Salvar.";
+      }
+
+      if (hasCommute) {
+        appendQuickSectionLabel("⚡ Trajetos Rápidos");
+        ["home", "work"].forEach((key) => {
+          const p = presets[key];
+          if (!p || !p.stopCod) return;
+          const row = document.createElement("div");
+          row.className = "quick-search-item";
+          row.innerHTML = `
+            <div style="min-width:0;flex:1;">
+              <div style="font-size:0.84rem;font-weight:800;color:#fff;">${key === "home" ? "🏠 Ir para Casa" : "💼 Ir para Trabalho"}</div>
+              <div style="font-size:0.68rem;color:var(--text-muted);">${(p.stopDesc || `Parada ${p.stopCod}`).split("-")[0].trim()} • ${(p.lines || []).join(", ") || "Todas"}</div>
+            </div>
+            <button class="btn-small" style="background:#10b981;color:#fff;font-weight:800;">🛣️ Traçar</button>
+          `;
+          row.onclick = () => {
+            if (quickSearchModal) quickSearchModal.style.display = "none";
+            refreshCommutePresetLive(key, true);
+          };
+          quickSearchResults.appendChild(row);
+        });
+      }
+
+      if (stopCount > 0) {
+        appendQuickSectionLabel(`🚏 Paradas Salvas (${stopCount})`);
+        favs.stops.forEach(appendSavedStopQuickRow);
+      }
+      if (lineCount > 0) {
+        appendQuickSectionLabel(`🚌 Linhas Salvas (${lineCount})`);
+        favs.lines.forEach(appendSavedLineQuickRow);
+      }
+      return;
+    }
+
+    if (quickSearchActiveTab === "buses") {
+      const buses = [...persistentVehicleStore.values()]
+        .map((v) => ({ v, d: calcDistanceMeters(refCoords.lat, refCoords.lng, v.lat, v.long) }))
+        .sort((a, b) => a.d - b.d)
+        .slice(0, 25);
+      if (quickSearchStatus) {
+        quickSearchStatus.textContent = buses.length > 0
+          ? `${persistentVehicleStore.size} ônibus na memória (mais próximos primeiro) • toque para localizar`
+          : "Nenhum ônibus capturado ainda. Mova o mapa ou toque em 🔄.";
+      }
+      buses.forEach(({ v, d }) => appendLiveBusQuickRow(v, d));
+      return;
+    }
+
+    // Aba 📋 Linhas
+    const cat = await loadSiuLinesCatalog();
+    if (quickSearchStatus) {
+      quickSearchStatus.textContent = `${cat.length} linhas carregadas. Digite o número ou nome acima, ou escolha uma linha abaixo:`;
+    }
+    if ((favs.lines || []).length > 0) {
+      appendQuickSectionLabel("⭐ Suas Linhas Salvas");
+      favs.lines.forEach(appendSavedLineQuickRow);
+    }
+    const canoasSample = cat.filter((l) => String(l.codcid) === "12").slice(0, 12);
+    if (canoasSample.length > 0) {
+      appendQuickSectionLabel("📋 Linhas de Canoas (SIU)");
+      canoasSample.forEach(appendSiuLineQuickRow);
+    }
+  }
+
+  function openQuickSearchModal(tab = "saved", focusInput = true) {
+    if (!quickSearchModal) return;
+    quickSearchActiveTab = tab;
+    if (quickSearchTabsWrap) {
+      quickSearchTabsWrap.querySelectorAll("[data-qstab]").forEach((b) => {
+        b.classList.toggle("active", b.dataset.qstab === tab);
+      });
+    }
+    quickSearchModal.style.display = "flex";
+    if (quickSearchInput) {
+      quickSearchInput.value = "";
+      if (focusInput) {
+        setTimeout(() => quickSearchInput.focus(), 60);
       }
     }
-    scored.sort((a, b) => b.score - a.score);
-    const top = scored.slice(0, 18);
+    renderQuickSearchLines("");
+  }
 
-    if (quickSearchStatus) {
-      quickSearchStatus.textContent = top.length > 0
-        ? `${scored.length} linha(s) encontrada(s) • toque em Traçar ou Horários`
-        : `Nenhuma linha com "${query}". Toque em "📍 Rua" para buscar endereço no mapa.`;
-    }
-
-    quickSearchResults.innerHTML = "";
-    top.forEach(({ l }) => {
-      const clean = normLineCode(l.sgl || l.cod);
-      const row = document.createElement("div");
-      row.className = "quick-search-item";
-      row.innerHTML = `
-        <div style="min-width:0;flex:1;">
-          <div style="font-size:0.84rem;font-weight:800;color:#fff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">🚌 ${clean}</div>
-          <div style="font-size:0.7rem;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${l.nom || ""}</div>
-        </div>
-        <div style="display:flex;gap:5px;flex-shrink:0;">
-          <button class="btn-small qs-btn-sched" style="background:rgba(59,130,246,0.2);border-color:#3b82f6;color:#93c5fd;">🕒 Horários</button>
-          <button class="btn-small qs-btn-trace" style="background:#10b981;color:#fff;font-weight:700;">🛣️ Traçar</button>
-        </div>
-      `;
-      row.querySelector(".qs-btn-sched").onclick = () => {
-        openLineScheduleModal(l.cod || clean, l.nom || "");
-      };
-      row.querySelector(".qs-btn-trace").onclick = () => {
-        traceLineFromSearch(l);
-      };
-      quickSearchResults.appendChild(row);
+  if (quickSearchTabsWrap) {
+    quickSearchTabsWrap.querySelectorAll("[data-qstab]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        quickSearchActiveTab = btn.dataset.qstab || "saved";
+        quickSearchTabsWrap.querySelectorAll("[data-qstab]").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        renderQuickSearchLines(quickSearchInput ? quickSearchInput.value : "");
+      });
     });
+  }
+
+  if (btnMapQuickSaved) {
+    btnMapQuickSaved.addEventListener("click", () => openQuickSearchModal("saved", false));
   }
 
   async function searchAddressQuick(query) {
@@ -6208,15 +6489,8 @@
     }
   }
 
-  if (btnQuickSearch && quickSearchModal) {
-    btnQuickSearch.addEventListener("click", () => {
-      quickSearchModal.style.display = "flex";
-      if (quickSearchInput) {
-        quickSearchInput.value = "";
-        setTimeout(() => quickSearchInput.focus(), 60);
-      }
-      renderQuickSearchLines("");
-    });
+  if (btnQuickSearch) {
+    btnQuickSearch.addEventListener("click", () => openQuickSearchModal("saved", true));
   }
   if (btnCloseQuickSearch && quickSearchModal) {
     btnCloseQuickSearch.addEventListener("click", () => {
@@ -6244,7 +6518,7 @@
     });
   }
 
-  // --- ALARMES DE EMBARQUE E DESEMBARQUE COM NOTIFICAÇÃO NATIVA ---
+  // --- ALARMES DE EMBARQUE, ÔNIBUS E DESEMBARQUE COM NOTIFICAÇÃO NATIVA ---
   const activeAlarmBanner = document.getElementById("active-alarm-banner");
   const btnAlarmStop = document.getElementById("btn-alarm-stop");
   let activeTripAlarm = null;
@@ -6263,28 +6537,45 @@
     }
     activeAlarmBanner.style.display = "flex";
     const statusLabel = activeTripAlarm.statusText || "Monitorando...";
-    const icon = activeTripAlarm.type === "alighting" ? "🛑" : "🔔";
+    const icon = activeTripAlarm.type === "alighting" ? "🛑" : (activeTripAlarm.type === "bus" ? "🚌" : "🔔");
+    const minsChip = (activeTripAlarm.type === "boarding" || activeTripAlarm.type === "bus")
+      ? `<button id="btn-cycle-alarm-mins" class="alarm-mins-btn" title="Toque para mudar antecedência">⏱️ ≤${activeTripAlarm.thresholdMins}m</button>`
+      : "";
     activeAlarmBanner.innerHTML = `
       <span style="min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${icon} ${activeTripAlarm.label} • ${statusLabel}</span>
+      ${minsChip}
       <button id="btn-cancel-trip-alarm">✕ Parar</button>
     `;
+    const minsBtn = document.getElementById("btn-cycle-alarm-mins");
+    if (minsBtn) {
+      minsBtn.onclick = () => {
+        const nextM = cycleAlarmThresholdMins();
+        showToast(`⏱️ Alarme ajustado para avisar quando faltar ≤${nextM} min.`);
+      };
+    }
     const cancelBtn = document.getElementById("btn-cancel-trip-alarm");
     if (cancelBtn) {
       cancelBtn.onclick = () => {
         activeTripAlarm = null;
+        if (btnAlarmBus) {
+          btnAlarmBus.classList.remove("active");
+          btnAlarmBus.textContent = "🔔 Avisar";
+        }
         renderActiveAlarmBanner();
         showToast("Alarme cancelado.");
       };
     }
   }
 
-  function startBoardingAlarm(stopCod, stopDesc, linesList = [], thresholdMins = 5) {
+  function startBoardingAlarm(stopCod, stopDesc, linesList = [], thresholdMins = getAlarmThresholdMins(), stopLat = null, stopLng = null) {
     ensureNativeNotifPerm();
     const normLines = (linesList || []).map((l) => normLineCode(l)).filter(Boolean);
     const lineTag = normLines.length > 0 ? `(${normLines.join(", ")})` : "(qualquer linha)";
     activeTripAlarm = {
       type: "boarding",
       stopCod: String(stopCod),
+      stopLat: stopLat !== null && stopLat !== undefined && !isNaN(parseFloat(stopLat)) ? parseFloat(stopLat) : null,
+      stopLng: stopLng !== null && stopLng !== undefined && !isNaN(parseFloat(stopLng)) ? parseFloat(stopLng) : null,
       label: `Embarque ${String(stopDesc || "Parada " + stopCod).split("-")[0].trim()} ${lineTag}`,
       lines: normLines,
       thresholdMins,
@@ -6330,17 +6621,53 @@
         return;
       }
       const lines = selectedLineAtStopCode ? [selectedLineAtStopCode] : [];
-      startBoardingAlarm(currentSelectedStop.cod, currentSelectedStop.desc, lines, 5);
+      const sLat = currentSelectedStop.y !== undefined ? currentSelectedStop.y : currentSelectedStop.lat;
+      const sLng = currentSelectedStop.x !== undefined ? currentSelectedStop.x : currentSelectedStop.lng;
+      startBoardingAlarm(currentSelectedStop.cod, currentSelectedStop.desc, lines, getAlarmThresholdMins(), sLat, sLng);
     });
   }
 
   async function checkActiveTripAlarm() {
     if (!activeTripAlarm || activeTripAlarm.triggered) return;
-    if (activeTripAlarm.type === "boarding") {
+    if (activeTripAlarm.type === "bus") {
+      let veic = persistentVehicleStore.get(activeTripAlarm.busId);
+      if (!veic && activeTripAlarm.codIti) {
+        const list = routeVehiclesMap.get(parseInt(activeTripAlarm.codIti, 10)) || [];
+        veic = list.find((v) => String(v.numVeicGestor || v.veic || "") === String(activeTripAlarm.busId));
+      }
+      if (!veic) {
+        activeTripAlarm.statusText = "buscando sinal do ônibus...";
+        renderActiveAlarmBanner();
+        return;
+      }
+      const vLat = parseFloat(veic.lat);
+      const vLng = parseFloat(veic.long !== undefined ? veic.long : veic.lng);
+      const distM = Math.round(calcDistanceMeters(vLat, vLng, activeTripAlarm.targetLat, activeTripAlarm.targetLng));
+      const estMins = Math.max(0, Math.round(distM / 350));
+      const distStr = distM >= 1000 ? `${(distM / 1000).toFixed(1)} km` : `${distM}m`;
+      activeTripAlarm.statusText = `~${estMins} min (${distStr})`;
+      renderActiveAlarmBanner();
+
+      if (estMins <= activeTripAlarm.thresholdMins && distM <= activeTripAlarm.thresholdMins * 380) {
+        activeTripAlarm.triggered = true;
+        playProximityChime();
+        const alertMsg = `Ônibus ${activeTripAlarm.busId}${activeTripAlarm.lineCode ? " (" + activeTripAlarm.lineCode + ")" : ""} a ~${estMins} min (${distStr}) de ${activeTripAlarm.targetLabel}!`;
+        showToast(`🔔 ALARME: ${alertMsg}`);
+        if (window.AndroidBridge && typeof window.AndroidBridge.showNotification === "function") {
+          window.AndroidBridge.showNotification(4101, "🚌 Ônibus chegando!", alertMsg);
+        }
+        activeTripAlarm = null;
+        if (btnAlarmBus) {
+          btnAlarmBus.classList.remove("active");
+          btnAlarmBus.textContent = "🔔 Avisar";
+        }
+        renderActiveAlarmBanner();
+      }
+    } else if (activeTripAlarm.type === "boarding") {
       try {
         const fcUrl = `${SIU_BASE}/V3/buscarPrevisoes/${activeTripAlarm.stopCod}/false/0/POA/retornoJSON`;
         const data = await smartFetch(fcUrl, true);
-        let prevs = data.previsoes || [];
+        let prevs = (data.previsoes || []).filter((p) => !String(p.prev || "").toUpperCase().includes("SAÍDA"));
         if (activeTripAlarm.lines && activeTripAlarm.lines.length > 0) {
           prevs = prevs.filter((p) => activeTripAlarm.lines.includes(normLineCode(p.sgLin)));
         }
@@ -6351,7 +6678,20 @@
           const line = normLineCode(first.sgLin);
           activeTripAlarm.statusText = `Próx: ${line} (${first.prev})`;
           renderActiveAlarmBanner();
-          if (mins <= activeTripAlarm.thresholdMins) {
+
+          // Conferência cruzada pela posição GPS do veículo para evitar disparo precoce da API
+          let tooFarByGps = false;
+          if (first.numVeicGestor && activeTripAlarm.stopLat !== null && activeTripAlarm.stopLng !== null) {
+            const stored = persistentVehicleStore.get(String(first.numVeicGestor));
+            if (stored && !isNaN(stored.lat) && !isNaN(stored.long)) {
+              const distM = calcDistanceMeters(stored.lat, stored.long, activeTripAlarm.stopLat, activeTripAlarm.stopLng);
+              if (distM > Math.max(1200, activeTripAlarm.thresholdMins * 600)) {
+                tooFarByGps = true;
+              }
+            }
+          }
+
+          if (mins <= activeTripAlarm.thresholdMins && !tooFarByGps) {
             activeTripAlarm.triggered = true;
             playProximityChime();
             const msg = `Linha ${line} chegando na parada (${first.prev})!`;
@@ -6371,7 +6711,7 @@
       const dist = Math.round(calcDistanceMeters(userCoords.lat, userCoords.lng, activeTripAlarm.lat, activeTripAlarm.lng));
       activeTripAlarm.statusText = dist >= 1000 ? `faltam ${(dist / 1000).toFixed(1)} km` : `faltam ${dist}m`;
       renderActiveAlarmBanner();
-      if (dist <= 280) {
+      if (dist <= 220) {
         activeTripAlarm.triggered = true;
         playProximityChime();
         const msg = `Você está a ${dist}m da parada (${activeTripAlarm.label.replace("Descer em ", "")})!`;
@@ -6546,7 +6886,7 @@
       if (alarmBtn) {
         alarmBtn.onclick = (e) => {
           e.stopPropagation();
-          startBoardingAlarm(preset.stopCod, preset.stopDesc, preset.lines || [], 5);
+          startBoardingAlarm(preset.stopCod, preset.stopDesc, preset.lines || [], getAlarmThresholdMins(), preset.stopLat, preset.stopLng);
         };
       }
       const schedBtn = box.querySelector(".commute-act-sched");

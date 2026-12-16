@@ -1,8 +1,8 @@
 {
-  "versionCode": 39,
-  "versionName": "2.7.1",
+  "versionCode": 40,
+  "versionName": "2.7.2",
   "minShellCode": 38,
   "bundleName": "web-bundle.zip",
-  "bundleSha256": "a7e956fed748f961e1ff287846cede355ae13a6a407ca9ac2c17d4c4c3c1ebfa",
+  "bundleSha256": "a11c4decc61e1f5de58f54d7c1fa2c270db98090f383941c5d17f9812f053428",
   "apkName": "BusRadar.apk"
 }

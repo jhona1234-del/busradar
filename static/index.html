@@ -7,7 +7,7 @@
   <title>BusRadar</title>
   
   <link rel="manifest" href="manifest.json">
-  <link rel="stylesheet" href="style.css?v=2.7.1" />
+  <link rel="stylesheet" href="style.css?v=2.7.2" />
 
   <!-- Global Diagnostic Logger & Fatal Error Handler -->
   <script>
@@ -90,6 +90,9 @@
         <div class="map-pill" id="active-buses-count">
           🚌 Buscando ônibus...
         </div>
+        <button id="btn-map-quick-saved" class="map-pill map-pill-btn" title="Acesso rápido a Paradas Salvas, Linhas Salvas e Ônibus">
+          ⭐ Salvos
+        </button>
       </div>
 
       <!-- Active Boarding/Alighting Alarm Banner -->
@@ -386,7 +389,7 @@
           <img src="icon.png" style="width:38px;height:38px;border-radius:10px;" alt="Logo" />
           <div>
             <div style="font-size:1.05rem;font-weight:800;color:#fff;">BusRadar</div>
-            <div id="about-version-label" style="font-size:0.72rem;color:var(--accent-light);">Versão 2.7.1</div>
+            <div id="about-version-label" style="font-size:0.72rem;color:var(--accent-light);">Versão 2.7.2</div>
           </div>
         </div>
         <button id="btn-close-about" class="btn-modal-close">✕</button>
@@ -413,7 +416,7 @@
             <span style="font-size:1.8rem;">📥</span>
             <div>
               <div style="font-size:0.95rem;font-weight:800;color:#fff;">Baixar Aplicativo Android (.apk)</div>
-              <div style="font-size:0.72rem;color:rgba(255,255,255,0.9);font-weight:500;">Versão 2.7.1 Oficial • Instalar / Atualizar</div>
+              <div style="font-size:0.72rem;color:rgba(255,255,255,0.9);font-weight:500;">Versão 2.7.2 Oficial • Instalar / Atualizar</div>
             </div>
           </div>
           <span class="btn-download-badge">APK ⬇️</span>
@@ -438,7 +441,7 @@
         <div id="apk-updater-card" style="display:none;background:rgba(37,99,235,0.12);border:1px solid rgba(59,130,246,0.4);border-radius:12px;padding:12px;margin-bottom:14px;">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">
             <span style="font-size:0.82rem;font-weight:800;color:#60a5fa;">⚡ Atualização Instantânea (OTA)</span>
-            <span id="apk-current-version" style="font-size:0.68rem;color:#94a3b8;font-weight:700;">v2.7.1</span>
+            <span id="apk-current-version" style="font-size:0.68rem;color:#94a3b8;font-weight:700;">v2.7.2</span>
           </div>
           <div id="apk-update-status" style="font-size:0.72rem;color:#e2e8f0;margin-bottom:8px;line-height:1.35;">
             Busca novidades no GitHub e atualiza internamente em segundos, sem passar pelo instalador do Android.
@@ -589,23 +592,28 @@
     </div>
   </div>
 
-  <!-- Quick Search Modal (Lupa no topo: Linhas + Endereços) -->
+  <!-- Quick Search & Saved Finder Modal (Lupa / ⭐ Salvos: Paradas, Linhas, Ônibus e Endereços) -->
   <div id="quick-search-modal" class="modal-backdrop" style="display:none;">
     <div class="modal-card" style="max-width:440px;">
       <div class="modal-header">
         <div style="display:flex;align-items:center;gap:8px;">
           <span style="font-size:1.2rem;">🔍</span>
           <div>
-            <div style="font-size:0.98rem;font-weight:800;color:#fff;">Busca Rápida</div>
-            <div style="font-size:0.7rem;color:var(--accent-light);">Número/nome da linha ou endereço no mapa</div>
+            <div style="font-size:0.98rem;font-weight:800;color:#fff;">Acesso Rápido & Busca</div>
+            <div style="font-size:0.7rem;color:var(--accent-light);">Paradas salvas, linhas, ônibus ao vivo ou endereço</div>
           </div>
         </div>
         <button id="btn-close-quick-search" class="btn-modal-close">✕</button>
       </div>
       <div class="modal-body" style="padding:12px;">
-        <div style="display:flex;gap:6px;margin-bottom:10px;">
-          <input id="quick-search-input" type="text" class="search-input" placeholder="Ex: 5103, 5106, Igara, Av. Guilherme Schell..." autocomplete="off" style="flex:1;" />
+        <div style="display:flex;gap:6px;margin-bottom:8px;">
+          <input id="quick-search-input" type="text" class="search-input" placeholder="Ex: 5103, parada, prefixo ou rua..." autocomplete="off" style="flex:1;" />
           <button id="btn-quick-search-addr" class="btn-small" style="background:#2563eb;color:#fff;white-space:nowrap;padding:0 10px;">📍 Rua</button>
+        </div>
+        <div id="quick-search-tabs" class="schedule-pills-row" style="margin-bottom:8px;">
+          <button class="schedule-pill active" data-qstab="saved">⭐ Salvos</button>
+          <button class="schedule-pill" data-qstab="buses">🚌 Ônibus</button>
+          <button class="schedule-pill" data-qstab="lines">📋 Linhas</button>
         </div>
         <div id="quick-search-status" style="font-size:0.72rem;color:var(--text-muted);margin-bottom:8px;"></div>
         <div id="quick-search-results" class="quick-search-results"></div>
@@ -670,7 +678,7 @@
   <!-- Toast -->
   <div class="toast-notice" id="toast-notice"></div>
 
-  <script src="changelog.js?v=2.7.1"></script>
-  <script src="app.js?v=2.7.1"></script>
+  <script src="changelog.js?v=2.7.2"></script>
+  <script src="app.js?v=2.7.2"></script>
 </body>
 </html>

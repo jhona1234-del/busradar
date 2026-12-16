@@ -1,5 +1,14 @@
 [
   {
+    "version": "2.7.2",
+    "date": "Dez/2026",
+    "notes": [
+      "Aba inferior permanece fechada ao selecionar paradas, ônibus, trens ou traçar linhas (exibindo um resumo discreto na barra inferior).",
+      "Novo botão ⭐ Salvos no mapa e abas (⭐ Salvos / 🚌 Ônibus / 📋 Linhas) no Acesso Rápido para localizar paradas salvas, linhas salvas e ônibus ao vivo em 1 toque.",
+      "Corrigido disparo precoce do alarme de ônibus e embarque: agora mede a distância real até você ou sua parada, filtra horários tabelados ('SAÍDA') e avisa por padrão com ≤ 2 min (com ajuste rápido 1m / 2m / 3m / 5m no banner)."
+    ]
+  },
+  {
     "version": "2.7.1",
     "date": "Dez/2026",
     "notes": [

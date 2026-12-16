@@ -265,9 +265,23 @@ header {
   right: 10px;
   z-index: 500;
   display: flex;
-  justify-content: flex-start;
+  justify-content: space-between;
+  align-items: center;
   gap: 8px;
   pointer-events: none;
+}
+
+.map-pill-btn {
+  color: #fbbf24;
+  font-weight: 800;
+  cursor: pointer;
+  border-color: rgba(245, 158, 11, 0.45);
+  transition: transform 0.15s, background 0.15s;
+}
+
+.map-pill-btn:active {
+  transform: scale(0.95);
+  background: rgba(245, 158, 11, 0.25);
 }
 
 .map-pill {
@@ -1629,6 +1643,12 @@ body.dark-map .rm-tile-layer {
   cursor: pointer;
 }
 
+.active-alarm-banner .alarm-mins-btn {
+  background: rgba(255, 255, 255, 0.28);
+  border-color: rgba(17, 24, 39, 0.28);
+  white-space: nowrap;
+}
+
 /* Commute Presets (Casa / Trabalho Multi-Linha) */
 .commute-grid {
   display: flex;
@@ -1701,6 +1721,15 @@ body.dark-map .rm-tile-layer {
   gap: 7px;
   max-height: 54vh;
   overflow-y: auto;
+}
+
+.quick-search-section-label {
+  font-size: 0.68rem;
+  font-weight: 800;
+  color: var(--accent-light);
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  margin: 6px 0 2px 2px;
 }
 
 .quick-search-item {
